@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}{{ person.nome }} — Pessoas{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <div>
+        <a href="/admin/pessoas" class="btn btn-sm btn-outline-secondary mb-2"><i class="bi bi-arrow-left"></i> Voltar</a>
+        <h4 class="mb-0">{{ person.nome }} ({{ faces|length }} rostos rotulados)</h4>
+    </div>
+    {% if user.papel == 'admin' and person.ativo %}
+    <a href="/admin/pessoas/{{ person.id }}/cadastro-guiado" class="btn btn-primary" style="min-height:44px">
+        <i class="bi bi-phone me-1"></i>Cadastro guiado (celular)
+    </a>
+    {% endif %}
+</div>
+
+{% if not faces %}
+<div class="alert alert-light border text-muted">Nenhum rosto rotulado para esta pessoa ainda.</div>
+{% else %}
+<div class="d-flex flex-wrap gap-2">
+    {% for f in faces %}
+    <div class="card face-card p-1">
+        <img src="/api/rostos/{{ f.id }}/recorte" alt="Rosto #{{ f.id }}" class="face-thumb mx-auto bg-light" loading="lazy">
+        <div class="text-center mt-1" style="font-size: 0.72rem;">
+            <span class="badge {% if f.modo == 'noite' %}text-bg-dark{% else %}text-bg-warning{% endif %}">{{ f.modo }}</span>
+            <span class="badge text-bg-light border">{{ f.origem }}</span>
+            <button type="button" class="btn btn-sm btn-outline-danger w-100 mt-1 py-0" style="font-size: 0.7rem;"
+                    onclick="unlabelFace({{ f.id }})">
+                Remover rótulo
+            </button>
+        </div>
+    </div>
+    {% endfor %}
+</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts_extra %}
+<script>
+async function unlabelFace(id) {
+    try {
+        await window.apiFetch("/api/rostos/desfazer", {
+            method: "POST",
+            body: JSON.stringify({ rosto_ids: [id] })
+        });
+        location.reload();
+    } catch (err) {
+        alert(err.message);
+    }
+}
+</script>
+{% endblock %}

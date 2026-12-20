@@ -1,0 +1,289 @@
+{% extends "base.html" %}
+{% block title %}Câmera do navegador — {{ nome_sistema }}{% endblock %}
+
+{% block content %}
+<h4 class="mb-2"><i class="bi bi-phone text-primary me-2"></i>Câmera do navegador</h4>
+<p class="text-muted small mb-3">
+    Usa a câmera deste aparelho para testar o reconhecimento ao vivo. Nada é gravado e nenhum alerta é disparado.
+</p>
+
+<div id="cam-aviso" class="alert alert-warning small d-none" role="alert"></div>
+
+<details class="card card-body small mb-3">
+    <summary class="fw-semibold"><i class="bi bi-shield-check me-1"></i>Parar o aviso "conexão não é privada"</summary>
+    <p class="mt-2 mb-2">Instale o certificado do sistema uma vez em cada aparelho. Ele só vale para este servidor.</p>
+    <a class="btn btn-sm btn-outline-primary mb-3" href="/certificado-ca.crt" style="min-height:44px;line-height:32px">
+        <i class="bi bi-download me-1"></i>Baixar certificado
+    </a>
+    <p class="fw-semibold mb-1">iPhone / iPad (abra esta página no Safari)</p>
+    <ol class="mb-3 ps-3">
+        <li>Toque em <em>Baixar certificado</em> e em <em>Permitir</em>.</li>
+        <li>Ajustes → <em>Perfil Transferido</em> (no topo) → <em>Instalar</em> → digite o código do iPhone → <em>Instalar</em>.</li>
+        <li>Ajustes → Geral → Sobre → <em>Ajustes de Confiança de Certificados</em> → ative <em>Visao Casa - CA local</em>.</li>
+        <li>Feche a aba do Safari e abra o sistema de novo.</li>
+    </ol>
+    <p class="fw-semibold mb-1">Windows (Edge/Chrome)</p>
+    <ol class="mb-0 ps-3">
+        <li>Baixe e abra o arquivo → <em>Instalar Certificado</em> → <em>Usuário Atual</em>.</li>
+        <li><em>Colocar todos os certificados no repositório a seguir</em> → <em>Autoridades de Certificação Raiz Confiáveis</em> → Concluir → <em>Sim</em>.</li>
+        <li>Feche e abra o navegador.</li>
+    </ol>
+</details>
+
+<div class="d-flex flex-wrap gap-2 mb-3">
+    <button type="button" class="btn btn-primary" id="cam-iniciar" style="min-height:44px">
+        <i class="bi bi-play-fill me-1"></i>Iniciar câmera
+    </button>
+    <button type="button" class="btn btn-outline-secondary d-none" id="cam-parar" style="min-height:44px">
+        <i class="bi bi-stop-fill me-1"></i>Parar
+    </button>
+    <button type="button" class="btn btn-outline-secondary d-none" id="cam-trocar" style="min-height:44px">
+        <i class="bi bi-arrow-repeat me-1"></i>Trocar câmera
+    </button>
+    <button type="button" class="btn btn-outline-secondary" id="cam-espelhar" aria-pressed="false" style="min-height:44px">
+        <i class="bi bi-symmetry-vertical me-1"></i><span>Espelhar: não</span>
+    </button>
+    <label class="btn btn-outline-primary mb-0 d-inline-flex align-items-center" id="cam-foto-btn" style="min-height:44px">
+        <i class="bi bi-camera me-1"></i>Tirar foto
+        <input type="file" accept="image/*" capture="user" id="cam-foto" class="d-none">
+    </label>
+</div>
+
+<div id="foto-palco" class="position-relative rounded overflow-hidden mx-auto mb-3 d-none" style="max-width:720px">
+    <img id="foto-img" class="w-100 d-block" alt="Foto enviada para reconhecimento">
+    <canvas id="foto-overlay" class="position-absolute top-0 start-0 w-100 h-100" style="pointer-events:none" aria-hidden="true"></canvas>
+</div>
+
+<div id="cam-palco" class="position-relative bg-dark rounded overflow-hidden mx-auto" style="max-width:720px">
+    <video id="cam-video" class="w-100 d-block" playsinline muted autoplay aria-label="Imagem da câmera"></video>
+    <canvas id="cam-overlay" class="position-absolute top-0 start-0 w-100 h-100" style="pointer-events:none" aria-hidden="true"></canvas>
+</div>
+
+<p id="cam-status" class="small text-muted mt-2 text-center" aria-live="polite">Câmera parada.</p>
+{% endblock %}
+
+{% block scripts_extra %}
+<script>
+(function () {
+    const video = document.getElementById("cam-video");
+    const overlay = document.getElementById("cam-overlay");
+    const statusEl = document.getElementById("cam-status");
+    const aviso = document.getElementById("cam-aviso");
+    const btnIniciar = document.getElementById("cam-iniciar");
+    const btnParar = document.getElementById("cam-parar");
+    const btnTrocar = document.getElementById("cam-trocar");
+    const captura = document.createElement("canvas");
+    const LARGURA_ENVIO = 640;      // reduz o quadro antes de enviar (rede e CPU)
+    const INTERVALO_MS = 250;       // ~4 quadros por segundo
+
+    let stream = null;
+    let rodando = false;
+    let frontal = true;
+    let ultimo = null;
+
+    // Espelhamento só da EXIBIÇÃO (o quadro enviado ao servidor não muda). Preferência por
+    // câmera, salva no aparelho; padrão: frontal espelhada (como selfie), traseira normal.
+    const btnEspelhar = document.getElementById("cam-espelhar");
+    const chaveEspelho = () => "camEspelhar_" + (frontal ? "frontal" : "traseira");
+    function espelharAtivo() {
+        const salvo = localStorage.getItem(chaveEspelho());
+        return salvo === null ? frontal : salvo === "1";
+    }
+    function aplicarEspelho() {
+        const e = espelharAtivo();
+        const t = e ? "scaleX(-1)" : "";
+        video.style.transform = t;
+        document.getElementById("foto-img").style.transform = t;
+        btnEspelhar.querySelector("span").textContent = "Espelhar: " + (e ? "sim" : "não");
+        btnEspelhar.setAttribute("aria-pressed", String(e));
+        btnEspelhar.classList.toggle("active", e);
+        window.dispatchEvent(new Event("resize"));  // redesenha caixas e nomes
+    }
+    btnEspelhar.addEventListener("click", () => {
+        localStorage.setItem(chaveEspelho(), espelharAtivo() ? "0" : "1");
+        aplicarEspelho();
+    });
+
+    function mostrarAviso(msg) {
+        aviso.textContent = msg;
+        aviso.classList.remove("d-none");
+    }
+
+    const aoVivoDisponivel = window.isSecureContext && navigator.mediaDevices && navigator.mediaDevices.getUserMedia;
+    if (!aoVivoDisponivel) {
+        aviso.className = "alert alert-info small";
+        aviso.textContent =
+            "Em conexão http o navegador não libera o vídeo ao vivo. Use \"Tirar foto\": " +
+            "a câmera abre, você tira a foto e o sistema marca os rostos com o nome. " +
+            "Para vídeo ao vivo, abra o sistema por https://.";
+        btnIniciar.classList.add("d-none");
+        document.getElementById("cam-palco").classList.add("d-none");
+        statusEl.textContent = "";
+    }
+
+    async function abrirCamera() {
+        if (stream) stream.getTracks().forEach((t) => t.stop());
+        stream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: frontal ? "user" : "environment", width: { ideal: 1280 } },
+            audio: false,
+        });
+        video.srcObject = stream;
+        await video.play();
+    }
+
+    function desenhar() {
+        desenharEm(overlay, video, ultimo);
+    }
+
+    function desenharEm(overlay, base, resultado) {
+        const r = base.getBoundingClientRect();
+        overlay.width = Math.round(r.width * devicePixelRatio);
+        overlay.height = Math.round(r.height * devicePixelRatio);
+        const ctx = overlay.getContext("2d");
+        ctx.clearRect(0, 0, overlay.width, overlay.height);
+        if (!resultado) return;
+        const fonte = Math.max(14, Math.round(overlay.width / 32));
+        ctx.font = `600 ${fonte}px system-ui, sans-serif`;
+        ctx.lineWidth = Math.max(2, Math.round(overlay.width / 240));
+        const espelhado = espelharAtivo();
+        for (const f of resultado.rostos) {
+            let [x1, y1, x2, y2] = f.bbox;
+            if (espelhado) [x1, x2] = [1 - x2, 1 - x1];  // acompanha a imagem; o texto não inverte
+            const x = x1 * overlay.width, y = y1 * overlay.height;
+            const w = (x2 - x1) * overlay.width, h = (y2 - y1) * overlay.height;
+            let cor = f.reconhecido ? "#198754" : "#dc3545";
+            let texto = f.reconhecido ? `${f.nome} (${f.score.toFixed(2)})` : `Desconhecido (${f.score.toFixed(2)})`;
+            if (!f.valido) {
+                cor = "#ffc107";
+                texto += " · baixa qualidade";
+                ctx.setLineDash([8, 6]);
+            } else {
+                ctx.setLineDash([]);
+            }
+            ctx.strokeStyle = cor;
+            ctx.strokeRect(x, y, w, h);
+            const tw = ctx.measureText(texto).width + 12;
+            const ty = y - fonte - 8 < 0 ? y + h : y - fonte - 8;
+            const tx = Math.max(0, Math.min(x, overlay.width - tw));  // não corta na borda
+            ctx.setLineDash([]);
+            ctx.fillStyle = cor;
+            ctx.fillRect(tx, ty, tw, fonte + 8);
+            ctx.fillStyle = f.valido ? "#fff" : "#000";
+            ctx.fillText(texto, tx + 6, ty + fonte);
+        }
+    }
+
+    function mostrarResumo(res) {
+        const nomes = res.rostos.filter((f) => f.reconhecido).map((f) => f.nome);
+        statusEl.textContent =
+            `${res.rostos.length} rosto(s)` +
+            (nomes.length ? ` · reconhecido: ${nomes.join(", ")}` : "") +
+            ` · modo ${res.modo} · limiar ${res.limiar.toFixed(2)} · ${res.ms} ms` +
+            (res.galeria_vazia ? " · galeria vazia: rotule fotos primeiro" : "");
+    }
+
+    // Modo foto: funciona também em http (o input com capture abre a câmera do celular).
+    const fotoInput = document.getElementById("cam-foto");
+    const fotoPalco = document.getElementById("foto-palco");
+    const fotoImg = document.getElementById("foto-img");
+    const fotoOverlay = document.getElementById("foto-overlay");
+    let ultimaFoto = null;
+
+    fotoInput.addEventListener("change", async () => {
+        const arquivo = fotoInput.files && fotoInput.files[0];
+        fotoInput.value = "";
+        if (!arquivo) return;
+        statusEl.textContent = "Reconhecendo… (a primeira vez carrega o modelo e pode levar alguns segundos)";
+        try {
+            // createImageBitmap aplica a orientação EXIF do iPhone; reduz para no máx. 1280 px
+            const bmp = await createImageBitmap(arquivo, { imageOrientation: "from-image" });
+            const escala = Math.min(1, 1280 / Math.max(bmp.width, bmp.height));
+            captura.width = Math.round(bmp.width * escala);
+            captura.height = Math.round(bmp.height * escala);
+            captura.getContext("2d").drawImage(bmp, 0, 0, captura.width, captura.height);
+            const blob = await new Promise((ok) => captura.toBlob(ok, "image/jpeg", 0.85));
+            ultimaFoto = null;
+            fotoImg.src = URL.createObjectURL(blob);
+            fotoPalco.classList.remove("d-none");
+            await new Promise((ok) => { fotoImg.onload = ok; });
+            ultimaFoto = await window.apiFetch("/api/camera-navegador/quadro", {
+                method: "POST",
+                headers: { "Content-Type": "image/jpeg" },
+                body: blob,
+            });
+            desenharEm(fotoOverlay, fotoImg, ultimaFoto);
+            mostrarResumo(ultimaFoto);
+            if (!ultimaFoto.rostos.length) statusEl.textContent += " · nenhum rosto encontrado, tente mais perto e com luz";
+        } catch (err) {
+            statusEl.textContent = `Erro: ${err.message}`;
+        }
+    });
+
+    async function enviarQuadro() {
+        if (!rodando) return;
+        const inicio = performance.now();
+        try {
+            if (video.videoWidth) {
+                const escala = Math.min(1, LARGURA_ENVIO / video.videoWidth);
+                captura.width = Math.round(video.videoWidth * escala);
+                captura.height = Math.round(video.videoHeight * escala);
+                captura.getContext("2d").drawImage(video, 0, 0, captura.width, captura.height);
+                const blob = await new Promise((ok) => captura.toBlob(ok, "image/jpeg", 0.8));
+                ultimo = await window.apiFetch("/api/camera-navegador/quadro", {
+                    method: "POST",
+                    headers: { "Content-Type": "image/jpeg" },
+                    body: blob,
+                });
+                desenhar();
+                mostrarResumo(ultimo);
+            }
+        } catch (err) {
+            statusEl.textContent = `Erro: ${err.message}`;
+        } finally {
+            if (rodando) setTimeout(enviarQuadro, Math.max(0, INTERVALO_MS - (performance.now() - inicio)));
+        }
+    }
+
+    btnIniciar.addEventListener("click", async () => {
+        try {
+            statusEl.textContent = "Abrindo a câmera… (o primeiro quadro carrega o modelo e pode levar alguns segundos)";
+            await abrirCamera();
+            rodando = true;
+            btnIniciar.classList.add("d-none");
+            btnParar.classList.remove("d-none");
+            btnTrocar.classList.remove("d-none");
+            enviarQuadro();
+        } catch (err) {
+            mostrarAviso(`Não foi possível abrir a câmera: ${err.message}. Verifique a permissão de câmera do navegador.`);
+            statusEl.textContent = "Câmera parada.";
+        }
+    });
+
+    btnParar.addEventListener("click", () => {
+        rodando = false;
+        ultimo = null;
+        if (stream) stream.getTracks().forEach((t) => t.stop());
+        stream = null;
+        desenhar();
+        btnIniciar.classList.remove("d-none");
+        btnParar.classList.add("d-none");
+        btnTrocar.classList.add("d-none");
+        statusEl.textContent = "Câmera parada.";
+    });
+
+    btnTrocar.addEventListener("click", async () => {
+        frontal = !frontal;
+        ultimo = null;
+        aplicarEspelho();
+        try { await abrirCamera(); } catch (err) { mostrarAviso(err.message); }
+    });
+
+    window.addEventListener("resize", () => {
+        desenhar();
+        if (ultimaFoto) desenharEm(fotoOverlay, fotoImg, ultimaFoto);
+    });
+
+    aplicarEspelho();
+})();
+</script>
+{% endblock %}

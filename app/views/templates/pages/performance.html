@@ -1,0 +1,258 @@
+{% extends "base.html" %}
+{% block title %}Desempenho — Visão Residencial{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+    <h4 class="mb-0"><i class="bi bi-graph-up-arrow text-primary me-2"></i>Desempenho e acurácia</h4>
+    <div class="d-flex align-items-center gap-2">
+        {% if dia %}
+        <span class="small text-muted">Última avaliação: {{ dia.obj.criado_em|format_br(tz) }}</span>
+        {% endif %}
+        <button type="button" class="btn btn-sm btn-primary" onclick="recalcEvaluation()">
+            <i class="bi bi-arrow-clockwise me-1"></i> Recalcular
+        </button>
+    </div>
+</div>
+
+{% if low_night_people %}
+<div class="alert alert-warning py-2 small" role="alert">
+    <i class="bi bi-moon-stars-fill me-1"></i>
+    <strong>Dica para visão noturna:</strong>
+    {% for lp in low_night_people %}
+        <a href="/eventos?modo=noite" class="alert-link">{{ lp.nome }} ({{ lp.rostos_noite }} rostos noturnos)</a>{% if not loop.last %}, {% endif %}
+    {% endfor %}
+    — rotular capturas noturnas reais melhora muito o reconhecimento à noite.
+</div>
+{% endif %}
+
+<!-- Cartões Dia e Noite -->
+<div class="row g-3 mb-4">
+    {% for titulo, item in [('Dia', dia), ('Noite', noite)] %}
+    <div class="col-12 col-lg-6">
+        <div class="card shadow-sm border-0 h-100">
+            <div class="card-header bg-white d-flex justify-content-between align-items-center">
+                <span class="fw-semibold">Modo {{ titulo }}</span>
+                <div>
+                    {% if item and item.obj.simulada %}
+                    <span class="badge text-bg-info">Estimativa (simulada)</span>
+                    {% endif %}
+                    {% if not item or item.obj.status == 'insuficiente' %}
+                    <span class="badge text-bg-secondary">Dados insuficientes</span>
+                    {% else %}
+                    <span class="badge text-bg-success">OK</span>
+                    {% endif %}
+                </div>
+            </div>
+            <div class="card-body">
+                {% if not item %}
+                <p class="text-muted small mb-0">Nenhuma avaliação executada ainda. Clique em "Recalcular".</p>
+                {% elif item.obj.status == 'insuficiente' %}
+                <p class="text-muted small mb-0">{{ item.detalhes.motivo }}</p>
+                {% else %}
+                <div class="row text-center mb-3 g-2">
+                    <div class="col-6 col-sm-3">
+                        <div class="p-2 bg-light rounded">
+                            <div class="small text-muted">Acurácia</div>
+                            <div class="fs-4 fw-bold text-primary">{{ "%.1f"|format(item.obj.acuracia * 100) }}%</div>
+                        </div>
+                    </div>
+                    <div class="col-6 col-sm-3">
+                        <div class="p-2 bg-light rounded">
+                            <div class="small text-muted">FRR</div>
+                            <div class="fs-5 fw-semibold">{{ "%.1f"|format(item.obj.frr * 100) }}%</div>
+                        </div>
+                    </div>
+                    <div class="col-6 col-sm-3">
+                        <div class="p-2 bg-light rounded">
+                            <div class="small text-muted">FAR</div>
+                            <div class="fs-5 fw-semibold">
+                                {{ "%.2f%%"|format(item.obj.far * 100) if item.obj.far is not none else '—' }}
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-6 col-sm-3">
+                        <div class="p-2 bg-light rounded">
+                            <div class="small text-muted">Erro ID</div>
+                            <div class="fs-5 fw-semibold">{{ "%.1f"|format(item.obj.erro_identidade * 100) }}%</div>
+                        </div>
+                    </div>
+                </div>
+
+                <ul class="small text-muted ps-3 mb-3">
+                    <li>{{ item.detalhes.frases.acuracia }}</li>
+                    <li>{{ item.detalhes.frases.frr }}</li>
+                    <li>{{ item.detalhes.frases.far }}</li>
+                </ul>
+
+                <div class="d-flex flex-wrap justify-content-between align-items-center bg-light p-2 rounded gap-2">
+                    <div class="small">
+                        Limiar atual: <strong>{{ "%.2f"|format(item.obj.limiar_usado) }}</strong>
+                        {% if item.obj.limiar_sugerido is not none %}
+                        · Sugerido: <strong class="text-success">{{ "%.2f"|format(item.obj.limiar_sugerido) }}</strong>
+                        {% endif %}
+                    </div>
+                    {% if item.obj.limiar_sugerido is not none and item.obj.limiar_sugerido != item.obj.limiar_usado %}
+                    <button type="button" class="btn btn-sm btn-success" onclick="applyThreshold('{{ item.obj.modo }}')">
+                        Aplicar limiar sugerido
+                    </button>
+                    {% endif %}
+                </div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+    {% endfor %}
+</div>
+
+<!-- Gráficos Chart.js -->
+<div class="row g-3 mb-4">
+    <div class="col-12 col-lg-6">
+        <div class="card shadow-sm border-0">
+            <div class="card-header bg-white fw-semibold">Evolução da acurácia</div>
+            <div class="card-body"><canvas id="chartHistory" height="180"></canvas></div>
+        </div>
+    </div>
+    <div class="col-12 col-lg-6">
+        <div class="card shadow-sm border-0">
+            <div class="card-header bg-white fw-semibold">Curva FAR × FRR (Dia)</div>
+            <div class="card-body"><canvas id="chartFarFrr" height="180"></canvas></div>
+        </div>
+    </div>
+</div>
+
+<!-- Tabela por pessoa e Matriz de Confusão (Dia) -->
+{% if dia and dia.obj.status == 'ok' %}
+<div class="row g-3 mb-4">
+    <div class="col-12 col-lg-6">
+        <div class="card shadow-sm border-0">
+            <div class="card-header bg-white fw-semibold">Por pessoa (Dia)</div>
+            <div class="card-body table-responsive p-0">
+                <table class="table table-sm mb-0">
+                    <thead>
+                        <tr><th>Pessoa</th><th>Rostos</th><th>Acurácia</th><th>FRR</th><th>Confunde com</th></tr>
+                    </thead>
+                    <tbody>
+                        {% for p in dia.detalhes.por_pessoa %}
+                        <tr>
+                            <td>{{ p.nome }}</td>
+                            <td>{{ p.rostos_testados }}</td>
+                            <td>{{ "%.1f%%"|format(p.acuracia * 100) if p.acuracia is not none else '—' }}</td>
+                            <td>{{ "%.1f%%"|format(p.frr * 100) if p.frr is not none else '—' }}</td>
+                            <td>{{ p.confundida_com or '—' }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-12 col-lg-6">
+        <div class="card shadow-sm border-0">
+            <div class="card-header bg-white fw-semibold">Matriz de confusão (Dia)</div>
+            <div class="card-body table-responsive p-0">
+                {% set mc = dia.detalhes.matriz_confusao %}
+                <table class="table table-sm table-bordered mb-0 text-center small">
+                    <thead>
+                        <tr>
+                            <th>Real \ Previsto</th>
+                            {% for lbl in mc.labels %}<th>{{ lbl }}</th>{% endfor %}
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for row in mc.matrix %}
+                        <tr>
+                            <th class="text-start">{{ mc.labels[loop.index0] }}</th>
+                            {% for cell in row %}<td>{{ cell }}</td>{% endfor %}
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+{% endif %}
+
+<!-- Desempenho real (produção) -->
+<div class="card shadow-sm border-0 mb-4">
+    <div class="card-header bg-white fw-semibold">Desempenho real (últimos {{ production.dias }} dias)</div>
+    <div class="card-body">
+        <div class="row g-3">
+            {% for modo_key, modo_lbl in [('dia', 'Dia'), ('noite', 'Noite')] %}
+            {% set pm = production[modo_key] %}
+            <div class="col-12 col-md-6">
+                <h6>{{ modo_lbl }}</h6>
+                {% if pm.parcial %}
+                <div class="alert alert-warning py-1 small">Menos de 50% dos eventos revisados — números parciais.</div>
+                {% endif %}
+                <ul class="small mb-0">
+                    <li>Eventos totais: <strong>{{ pm.total_eventos }}</strong> (revisados: {{ pm.eventos_revisados }})</li>
+                    <li>Alertas de desconhecido: <strong>{{ pm.alertas_desconhecido_total }}</strong> (falsos alarmes: {{ pm.falsos_alarmes }})</li>
+                    <li>Precisão dos alertas: <strong>{{ "%.1f%%"|format(pm.precisao_alertas * 100) if pm.precisao_alertas is not none else '—' }}</strong></li>
+                    <li>Erros de identificação reais: <strong>{{ pm.erros_identificacao_reais }}</strong></li>
+                </ul>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts_extra %}
+<script>
+async function recalcEvaluation() {
+    try {
+        await window.apiFetch("/api/avaliacao/recalcular", { method: "POST" });
+        setTimeout(() => location.reload(), 1200);
+    } catch (err) {
+        alert(err.message);
+    }
+}
+
+async function applyThreshold(modo) {
+    try {
+        await window.apiFetch("/api/avaliacao/aplicar-limiar", {
+            method: "POST",
+            body: JSON.stringify({ modo })
+        });
+        location.reload();
+    } catch (err) {
+        alert(err.message);
+    }
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+    const historyData = {{ history_json|safe }};
+    if (historyData.length && document.getElementById("chartHistory")) {
+        const labels = [...new Set(historyData.map((h) => h.data))];
+        const dayVals = labels.map((l) => (historyData.find((h) => h.data === l && h.modo === "dia") || {}).acuracia ?? null);
+        const nightVals = labels.map((l) => (historyData.find((h) => h.data === l && h.modo === "noite") || {}).acuracia ?? null);
+        new Chart(document.getElementById("chartHistory"), {
+            type: "line",
+            data: {
+                labels,
+                datasets: [
+                    { label: "Dia (%)", data: dayVals, borderColor: "#0d6efd", tension: 0.2 },
+                    { label: "Noite (%)", data: nightVals, borderColor: "#212529", tension: 0.2 }
+                ]
+            }
+        });
+    }
+
+    const dayCurve = {{ (dia.detalhes.curva if dia and dia.detalhes.curva else [])|tojson }};
+    if (dayCurve.length && document.getElementById("chartFarFrr")) {
+        new Chart(document.getElementById("chartFarFrr"), {
+            type: "line",
+            data: {
+                labels: dayCurve.map((c) => c.limiar),
+                datasets: [
+                    { label: "FRR (%)", data: dayCurve.map((c) => (c.frr * 100).toFixed(2)), borderColor: "#0d6efd" },
+                    { label: "FAR (%)", data: dayCurve.map((c) => c.far !== null ? (c.far * 100).toFixed(2) : null), borderColor: "#dc3545" }
+                ]
+            }
+        });
+    }
+});
+</script>
+{% endblock %}

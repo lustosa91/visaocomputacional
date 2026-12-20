@@ -1,0 +1,296 @@
+{% extends "base.html" %}
+{% block title %}Configurações — Visão Residencial{% endblock %}
+
+{% block content %}
+<h4 class="mb-3"><i class="bi bi-gear text-primary me-2"></i>Configurações</h4>
+
+<ul class="nav nav-tabs mb-3" role="tablist">
+    <li class="nav-item"><button class="nav-link {% if active_tab == 'fontes' %}active{% endif %}" data-bs-toggle="tab" data-bs-target="#tab-fontes" type="button">Fontes de fotos</button></li>
+    <li class="nav-item"><button class="nav-link {% if active_tab == 'reconhecimento' %}active{% endif %}" data-bs-toggle="tab" data-bs-target="#tab-reconhecimento" type="button">Reconhecimento</button></li>
+    <li class="nav-item"><button class="nav-link {% if active_tab == 'alertas' %}active{% endif %}" data-bs-toggle="tab" data-bs-target="#tab-alertas" type="button">Alertas</button></li>
+    <li class="nav-item"><button class="nav-link {% if active_tab == 'telegram' %}active{% endif %}" data-bs-toggle="tab" data-bs-target="#tab-telegram" type="button">Telegram</button></li>
+    <li class="nav-item"><button class="nav-link {% if active_tab == 'usuarios' %}active{% endif %}" data-bs-toggle="tab" data-bs-target="#tab-usuarios" type="button">Usuários</button></li>
+</ul>
+
+<div class="tab-content">
+    <!-- Aba Fontes -->
+    <div class="tab-pane fade {% if active_tab == 'fontes' %}show active{% endif %}" id="tab-fontes">
+        <div class="row g-3 mb-3">
+            <div class="col-12 col-lg-6">
+                <div class="card shadow-sm border-0 h-100">
+                    <div class="card-header bg-white fw-semibold">Adicionar pasta local</div>
+                    <div class="card-body">
+                        <div class="input-group input-group-sm mb-2">
+                            <input type="text" id="local-path-input" class="form-control" placeholder="Ex.: {{ local_roots.split(';')[0] }}">
+                            <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#localBrowserModal"
+                                    hx-get="/ui/local/pastas" hx-target="#local-folder-browser-body">
+                                Navegar
+                            </button>
+                            <button type="button" class="btn btn-primary" onclick="addLocalSource()">Adicionar</button>
+                        </div>
+                        <small class="text-muted">Raízes permitidas: {{ local_roots }}</small>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-12 col-lg-6">
+                <div class="card shadow-sm border-0 h-100">
+                    <div class="card-header bg-white fw-semibold">Adicionar Google Drive (opcional)</div>
+                    <div class="card-body">
+                        {% if drive_info.configurada %}
+                        <p class="small mb-2">
+                            Conta de serviço: <code id="sa-email">{{ drive_info.email }}</code>
+                            <button type="button" class="btn btn-sm btn-outline-secondary py-0" onclick="navigator.clipboard.writeText('{{ drive_info.email }}')">Copiar</button>
+                        </p>
+                        <div class="input-group input-group-sm">
+                            <input type="text" id="drive-url-input" class="form-control" placeholder="Cole o link ou ID da pasta do Drive">
+                            <button type="button" class="btn btn-primary" onclick="addDriveSource()">Adicionar</button>
+                        </div>
+                        {% else %}
+                        <div class="alert alert-light border small mb-0">
+                            <strong>Google Drive não configurado.</strong> Para habilitar, salve a chave JSON da conta de serviço em
+                            <code>DATA_DIR\secrets\gdrive-sa.json</code> (consulte o README). Pasta local e envio pelo navegador funcionam normalmente.
+                        </div>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="card shadow-sm border-0 mb-3">
+            <div class="card-header bg-white d-flex justify-content-between align-items-center">
+                <span class="fw-semibold">Fontes cadastradas</span>
+                <button type="button" class="btn btn-sm btn-primary" onclick="triggerSync(null)">
+                    <i class="bi bi-arrow-repeat me-1"></i> Sincronizar todas
+                </button>
+            </div>
+            <div class="card-body" id="sources-list-container">
+                {% include "partials/sources_list.html" %}
+            </div>
+            <div class="px-3 pb-3" id="config-sync-progress"></div>
+        </div>
+    </div>
+
+    <!-- Aba Reconhecimento -->
+    <div class="tab-pane fade {% if active_tab == 'reconhecimento' %}show active{% endif %}" id="tab-reconhecimento">
+        <div class="card shadow-sm border-0">
+            <div class="card-body">
+                <form onsubmit="saveConfigForm(event, this)" class="row g-3">
+                    <div class="col-md-4"><label class="form-label small">Limiar Dia (0.2–0.8)</label><input type="number" step="0.01" name="recognition_threshold" class="form-control form-control-sm" value="{{ cfg.recognition_threshold }}"></div>
+                    <div class="col-md-4"><label class="form-label small">Limiar Noite (0.2–0.8)</label><input type="number" step="0.01" name="recognition_threshold_night" class="form-control form-control-sm" value="{{ cfg.recognition_threshold_night }}"></div>
+                    <div class="col-md-4"><label class="form-label small">Janela de votação</label><input type="number" name="confirm_window" class="form-control form-control-sm" value="{{ cfg.confirm_window }}"></div>
+                    <div class="col-md-4"><label class="form-label small">Mín. votos (Dia)</label><input type="number" name="confirm_min_votes" class="form-control form-control-sm" value="{{ cfg.confirm_min_votes }}"></div>
+                    <div class="col-md-4"><label class="form-label small">Mín. votos (Noite)</label><input type="number" name="confirm_min_votes_night" class="form-control form-control-sm" value="{{ cfg.confirm_min_votes_night }}"></div>
+                    <div class="col-md-4"><label class="form-label small">FAR Alvo (0.001–0.5)</label><input type="number" step="0.005" name="target_far" class="form-control form-control-sm" value="{{ cfg.target_far }}"></div>
+                    <div class="col-12 d-flex gap-2">
+                        <button type="submit" class="btn btn-sm btn-primary">Salvar configurações</button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary" onclick="recalcNightEmbeddings()">Recalcular embeddings noturnos</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Aba Alertas -->
+    <div class="tab-pane fade {% if active_tab == 'alertas' %}show active{% endif %}" id="tab-alertas">
+        <div class="card shadow-sm border-0">
+            <div class="card-body">
+                <form onsubmit="saveConfigForm(event, this)" class="row g-3">
+                    <div class="col-md-4">
+                        <div class="form-check form-switch mt-4">
+                            <input class="form-check-input" type="checkbox" name="alerts_enabled" {% if cfg.alerts_enabled %}checked{% endif %}>
+                            <label class="form-check-label">Alertas ativos</label>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="form-check form-switch mt-4">
+                            <input class="form-check-input" type="checkbox" name="registrar_reconhecidos" {% if cfg.registrar_reconhecidos %}checked{% endif %}>
+                            <label class="form-check-label">Registrar reconhecidos</label>
+                        </div>
+                    </div>
+                    <div class="col-md-4"><label class="form-label small">Cooldown (s)</label><input type="number" name="alert_cooldown_seconds" class="form-control form-control-sm" value="{{ cfg.alert_cooldown_seconds }}"></div>
+                    <div class="col-md-4"><label class="form-label small">Horário de alerta (ex.: 22:00-06:00)</label><input type="text" name="alert_schedule" class="form-control form-control-sm" value="{{ cfg.alert_schedule }}"></div>
+                    <div class="col-md-4"><label class="form-label small">Retenção (dias)</label><input type="number" name="retencao_dias" class="form-control form-control-sm" value="{{ cfg.retencao_dias }}"></div>
+                    <div class="col-md-4"><label class="form-label small">Varredura local (min)</label><input type="number" name="local_scan_minutes" class="form-control form-control-sm" value="{{ cfg.local_scan_minutes }}"></div>
+                    <div class="col-12"><button type="submit" class="btn btn-sm btn-primary">Salvar alertas</button></div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Aba Telegram -->
+    <div class="tab-pane fade {% if active_tab == 'telegram' %}show active{% endif %}" id="tab-telegram">
+        <div class="card shadow-sm border-0">
+            <div class="card-body">
+                <form onsubmit="saveConfigForm(event, this)" class="mb-3">
+                    <div class="form-check form-switch mb-3">
+                        <input class="form-check-input" type="checkbox" name="telegram_enabled" {% if cfg.telegram_enabled %}checked{% endif %}>
+                        <label class="form-check-label">Enviar alertas no Telegram</label>
+                    </div>
+                    <button type="submit" class="btn btn-sm btn-primary me-2">Salvar</button>
+                    <button type="button" class="btn btn-sm btn-outline-success" onclick="testTelegram()">Enviar mensagem de teste</button>
+                </form>
+                <small class="text-muted">Configure <code>TELEGRAM_BOT_TOKEN</code> e <code>TELEGRAM_CHAT_ID</code> no arquivo <code>.env</code>.</small>
+            </div>
+        </div>
+    </div>
+
+    <!-- Aba Usuários -->
+    <div class="tab-pane fade {% if active_tab == 'usuarios' %}show active{% endif %}" id="tab-usuarios">
+        <div class="card shadow-sm border-0 mb-3">
+            <div class="card-header bg-white fw-semibold">Criar usuário</div>
+            <div class="card-body">
+                <form onsubmit="createUser(event)" class="row g-2">
+                    <div class="col-md-3"><input type="email" id="u-email" class="form-control form-control-sm" placeholder="E-mail" required></div>
+                    <div class="col-md-3"><input type="text" id="u-nome" class="form-control form-control-sm" placeholder="Nome" required></div>
+                    <div class="col-md-2"><input type="password" id="u-senha" class="form-control form-control-sm" placeholder="Senha (6+)" required></div>
+                    <div class="col-md-2">
+                        <select id="u-papel" class="form-select form-select-sm">
+                            <option value="visualizador">Visualizador</option>
+                            <option value="admin">Admin</option>
+                        </select>
+                    </div>
+                    <div class="col-md-2"><button type="submit" class="btn btn-sm btn-primary w-100">Criar</button></div>
+                </form>
+            </div>
+        </div>
+
+        <div class="card shadow-sm border-0">
+            <div class="card-body table-responsive p-0">
+                <table class="table table-sm mb-0 align-middle">
+                    <thead><tr><th>Nome</th><th>E-mail</th><th>Papel</th><th>Status</th><th class="text-end">Ações</th></tr></thead>
+                    <tbody>
+                        {% for u in users %}
+                        <tr>
+                            <td>{{ u.nome }}</td>
+                            <td>{{ u.email }}</td>
+                            <td><span class="badge text-bg-light border">{{ u.papel }}</span></td>
+                            <td><span class="badge {% if u.ativo %}text-bg-success{% else %}text-bg-secondary{% endif %}">{{ 'Ativo' if u.ativo else 'Inativo' }}</span></td>
+                            <td class="text-end">
+                                <button type="button" class="btn btn-sm btn-outline-secondary" onclick="toggleUserActive({{ u.id }}, {{ 'false' if u.ativo else 'true' }})">
+                                    {{ 'Desativar' if u.ativo else 'Ativar' }}
+                                </button>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Modal Navegador de Pastas Locais -->
+<div class="modal fade" id="localBrowserModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h6 class="modal-title">Escolher pasta local</h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body" id="local-folder-browser-body">Carregando...</div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts_extra %}
+<script>
+function selectLocalFolder(path) {
+    document.getElementById("local-path-input").value = path;
+    bootstrap.Modal.getInstance(document.getElementById("localBrowserModal")).hide();
+}
+
+async function addLocalSource() {
+    const caminho = document.getElementById("local-path-input").value.trim();
+    if (!caminho) return;
+    try {
+        await window.apiFetch("/api/fontes", { method: "POST", body: JSON.stringify({ tipo: "local", caminho }) });
+        location.href = "/admin/config?tab=fontes";
+    } catch (err) { alert(err.message); }
+}
+
+async function addDriveSource() {
+    const url_ou_id = document.getElementById("drive-url-input").value.trim();
+    if (!url_ou_id) return;
+    try {
+        await window.apiFetch("/api/fontes", { method: "POST", body: JSON.stringify({ tipo: "drive", url_ou_id }) });
+        location.href = "/admin/config?tab=fontes";
+    } catch (err) { alert(err.message); }
+}
+
+async function toggleSource(id, ativo) {
+    try {
+        await window.apiFetch(`/api/fontes/${id}`, { method: "PATCH", body: JSON.stringify({ ativo }) });
+        location.reload();
+    } catch (err) { alert(err.message); }
+}
+
+async function deleteSource(id) {
+    if (!confirm("Remover esta fonte? Os rostos dela sairão da galeria.")) return;
+    try {
+        await window.apiFetch(`/api/fontes/${id}`, { method: "DELETE" });
+        location.reload();
+    } catch (err) { alert(err.message); }
+}
+
+async function triggerSync(fonte_id) {
+    try {
+        const res = await window.apiFetch("/api/sync", { method: "POST", body: JSON.stringify({ fonte_id }) });
+        if (res.execucao_id && window.htmx) {
+            htmx.ajax("GET", `/ui/sync/${res.execucao_id}/progresso`, { target: "#config-sync-progress", swap: "innerHTML" });
+        }
+    } catch (err) { alert(err.message); }
+}
+
+async function saveConfigForm(event, form) {
+    event.preventDefault();
+    const payload = {};
+    form.querySelectorAll("input, select").forEach((el) => {
+        if (!el.name) return;
+        payload[el.name] = el.type === "checkbox" ? el.checked : el.value;
+    });
+    try {
+        await window.apiFetch("/api/config", { method: "PATCH", body: JSON.stringify(payload) });
+        alert("Configurações salvas.");
+    } catch (err) { alert(err.message); }
+}
+
+async function testTelegram() {
+    try {
+        await window.apiFetch("/api/config/telegram/teste", { method: "POST" });
+        alert("Mensagem de teste enviada!");
+    } catch (err) { alert(err.message); }
+}
+
+async function recalcNightEmbeddings() {
+    try {
+        await window.apiFetch("/api/config/recalcular-noturnos", { method: "POST" });
+        alert("Recálculo iniciado em segundo plano.");
+    } catch (err) { alert(err.message); }
+}
+
+async function createUser(event) {
+    event.preventDefault();
+    try {
+        await window.apiFetch("/api/usuarios", {
+            method: "POST",
+            body: JSON.stringify({
+                email: document.getElementById("u-email").value,
+                nome: document.getElementById("u-nome").value,
+                senha: document.getElementById("u-senha").value,
+                papel: document.getElementById("u-papel").value
+            })
+        });
+        location.href = "/config?tab=usuarios";
+    } catch (err) { alert(err.message); }
+}
+
+async function toggleUserActive(id, ativo) {
+    try {
+        await window.apiFetch(`/api/usuarios/${id}`, { method: "PATCH", body: JSON.stringify({ ativo }) });
+        location.href = "/config?tab=usuarios";
+    } catch (err) { alert(err.message); }
+}
+</script>
+{% endblock %}

@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}Auditoria — {{ nome_sistema }}{% endblock %}
+
+{% block content %}
+<h4 class="mb-3"><i class="bi bi-journal-text text-primary me-2"></i>Auditoria ({{ data.total }})</h4>
+
+<form method="get" action="/admin/auditoria" class="card shadow-sm border-0 mb-3">
+    <div class="card-body row g-2 align-items-end">
+        <div class="col-md-4">
+            <label class="form-label small mb-1">Usuário</label>
+            <select name="usuario_id" class="form-select form-select-sm">
+                <option value="">Todos</option>
+                {% for u in users %}
+                <option value="{{ u.id }}" {% if filters.usuario_id == (u.id|string) %}selected{% endif %}>{{ u.nome }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-md-4">
+            <label class="form-label small mb-1">Ação</label>
+            <input type="text" name="acao" class="form-control form-control-sm" value="{{ filters.acao }}" placeholder="Ex.: login, criar_camera">
+        </div>
+        <div class="col-md-4 d-flex gap-2">
+            <button type="submit" class="btn btn-sm btn-primary flex-grow-1">Filtrar</button>
+            <a href="/admin/auditoria" class="btn btn-sm btn-outline-secondary">Limpar</a>
+        </div>
+    </div>
+</form>
+
+<div class="card shadow-sm border-0">
+    <div class="table-responsive">
+        <table class="table table-sm mb-0 align-middle">
+            <thead><tr><th>Data/Hora</th><th>Usuário</th><th>Ação</th><th>Detalhes</th></tr></thead>
+            <tbody>
+                {% for r in data['items'] %}
+                <tr>
+                    <td class="small">{{ r.criado_em|format_br(tz) }}</td>
+                    <td class="small">{{ r.usuario_nome }}</td>
+                    <td><span class="badge text-bg-light border">{{ r.acao }}</span></td>
+                    <td class="small text-muted"><code>{{ r.detalhe or '—' }}</code></td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

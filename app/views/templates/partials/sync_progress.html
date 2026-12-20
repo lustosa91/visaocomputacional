@@ -1,0 +1,27 @@
+<div class="card border-primary mt-3"
+     {% if sync.status == 'rodando' %}
+     hx-get="/ui/sync/{{ sync.id }}/progresso"
+     hx-trigger="every 2s"
+     hx-swap="outerHTML"
+     {% endif %}>
+    <div class="card-body py-2 px-3">
+        <div class="d-flex justify-content-between align-items-center small mb-1">
+            <span>
+                <strong>Sincronização #{{ sync.id }}</strong> ({{ sync.disparo }}) —
+                {% if sync.status == 'rodando' %}
+                    <span class="text-primary">Em andamento...</span>
+                {% elif sync.status == 'ok' %}
+                    <span class="text-success">Concluída</span>
+                {% else %}
+                    <span class="text-danger">Erro: {{ sync.erro }}</span>
+                {% endif %}
+            </span>
+            <span>{{ sync.fotos_processadas }} / {{ sync.fotos_total }} fotos · {{ sync.rostos_novos }} rostos</span>
+        </div>
+        {% set pct = ((sync.fotos_processadas / sync.fotos_total) * 100)|int if sync.fotos_total > 0 else (100 if sync.status == 'ok' else 15) %}
+        <div class="progress" style="height: 8px;">
+            <div class="progress-bar {% if sync.status == 'rodando' %}progress-bar-striped progress-bar-animated{% elif sync.status == 'erro' %}bg-danger{% else %}bg-success{% endif %}"
+                 style="width: {{ pct }}%"></div>
+        </div>
+    </div>
+</div>

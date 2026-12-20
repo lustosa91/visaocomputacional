@@ -1,0 +1,181 @@
+{% extends "base.html" %}
+{% block title %}Editar {{ cam.nome }} — {{ nome_sistema }}{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+    <div>
+        <a href="/admin/cameras" class="btn btn-sm btn-outline-secondary mb-1"><i class="bi bi-arrow-left"></i> Câmeras</a>
+        <h4 class="mb-0">{{ cam.nome }} <span class="badge text-bg-light border">{{ cam.driver }}</span></h4>
+    </div>
+    <div class="btn-group btn-group-sm">
+        <button type="button" class="btn btn-outline-primary" onclick="testSavedCamera()">Testar</button>
+        <button type="button" class="btn btn-outline-secondary" onclick="restartSavedCamera()">Reiniciar conexão</button>
+        <button type="button" class="btn btn-outline-warning" onclick="archiveSavedCamera()">Arquivar</button>
+    </div>
+</div>
+
+<div id="edit-test-result" class="mb-3"></div>
+
+<ul class="nav nav-tabs mb-3" role="tablist">
+    <li class="nav-item"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#tab-conn" type="button">Conexão</button></li>
+    <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab-analysis" type="button">Análise</button></li>
+    <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab-alerts" type="button">Alertas</button></li>
+    <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab-zones" type="button">Zonas</button></li>
+</ul>
+
+<div class="card shadow-sm border-0">
+    <div class="card-body">
+        <div class="tab-content">
+            <div class="tab-pane fade show active" id="tab-conn">
+                <div class="row g-2">
+                    <div class="col-md-4"><label class="form-label small">Nome</label><input type="text" id="ed-nome" class="form-control form-control-sm" value="{{ cam.nome }}"></div>
+                    <div class="col-md-4"><label class="form-label small">Local</label><input type="text" id="ed-local" class="form-control form-control-sm" value="{{ cam.local or '' }}"></div>
+                    <div class="col-md-4"><label class="form-label small">Host / IP</label><input type="text" id="ed-host" class="form-control form-control-sm" value="{{ cam.host or '' }}"></div>
+                    <div class="col-md-2"><label class="form-label small">Porta RTSP</label><input type="number" id="ed-porta-rtsp" class="form-control form-control-sm" value="{{ cam.porta_rtsp or '' }}"></div>
+                    <div class="col-md-2"><label class="form-label small">Porta ONVIF</label><input type="number" id="ed-porta-onvif" class="form-control form-control-sm" value="{{ cam.porta_onvif or '' }}"></div>
+                    <div class="col-md-3"><label class="form-label small">Usuário</label><input type="text" id="ed-usuario" class="form-control form-control-sm" value="{{ cam.usuario or '' }}"></div>
+                    <div class="col-md-3"><label class="form-label small">Nova senha (vazio = manter)</label><input type="password" id="ed-senha" class="form-control form-control-sm" placeholder="••••"></div>
+                    <div class="col-md-2"><label class="form-label small">Canal</label><input type="number" id="ed-canal" class="form-control form-control-sm" value="{{ cam.canal }}"></div>
+                    <div class="col-md-6"><label class="form-label small">Caminho / URL personalizada</label><input type="text" id="ed-custom" class="form-control form-control-sm" value="{{ cam.caminho_personalizado or '' }}"></div>
+                    <div class="col-md-3">
+                        <label class="form-label small">Transporte</label>
+                        <select id="ed-transporte" class="form-select form-select-sm">
+                            <option value="auto" {% if cam.transporte == 'auto' %}selected{% endif %}>Automático</option>
+                            <option value="udp" {% if cam.transporte == 'udp' %}selected{% endif %}>UDP</option>
+                            <option value="tcp" {% if cam.transporte == 'tcp' %}selected{% endif %}>TCP</option>
+                        </select>
+                    </div>
+                    <div class="col-md-3 d-flex align-items-end">
+                        <div class="form-check form-switch"><input class="form-check-input" type="checkbox" id="ed-habilitada" {% if cam.habilitada %}checked{% endif %}><label class="form-check-label small" for="ed-habilitada">Habilitada</label></div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="tab-pane fade" id="tab-analysis">
+                <div class="row g-2">
+                    <div class="col-md-3">
+                        <label class="form-label small">Stream de análise</label>
+                        <select id="ed-stream" class="form-select form-select-sm">
+                            <option value="automatico" {% if cam.stream_analise == 'automatico' %}selected{% endif %}>Automático</option>
+                            <option value="principal" {% if cam.stream_analise == 'principal' %}selected{% endif %}>Principal</option>
+                            <option value="secundario" {% if cam.stream_analise == 'secundario' %}selected{% endif %}>Secundário</option>
+                        </select>
+                    </div>
+                    <div class="col-md-2"><label class="form-label small">FPS análise</label><input type="number" id="ed-fps" class="form-control form-control-sm" value="{{ cam.analise_fps }}" min="1" max="10"></div>
+                    <div class="col-md-3">
+                        <label class="form-label small">Sensibilidade movimento</label>
+                        <select id="ed-mov-sens" class="form-select form-select-sm">
+                            <option value="baixa" {% if cam.movimento_sensibilidade == 'baixa' %}selected{% endif %}>Baixa</option>
+                            <option value="media" {% if cam.movimento_sensibilidade == 'media' %}selected{% endif %}>Média</option>
+                            <option value="alta" {% if cam.movimento_sensibilidade == 'alta' %}selected{% endif %}>Alta</option>
+                        </select>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small">Modo noturno</label>
+                        <select id="ed-night" class="form-select form-select-sm">
+                            <option value="automatico" {% if cam.modo_noturno == 'automatico' %}selected{% endif %}>Automático</option>
+                            <option value="forcar_dia" {% if cam.modo_noturno == 'forcar_dia' %}selected{% endif %}>Forçar dia</option>
+                            <option value="forcar_noite" {% if cam.modo_noturno == 'forcar_noite' %}selected{% endif %}>Forçar noite</option>
+                        </select>
+                    </div>
+                    <div class="col-12 d-flex gap-3 mt-2">
+                        <div class="form-check form-switch"><input class="form-check-input" type="checkbox" id="ed-analisar" {% if cam.analisar_rostos %}checked{% endif %}><label class="form-check-label small" for="ed-analisar">Analisar rostos</label></div>
+                        <div class="form-check form-switch"><input class="form-check-input" type="checkbox" id="ed-movimento" {% if cam.movimento_ativo %}checked{% endif %}><label class="form-check-label small" for="ed-movimento">Filtro de movimento</label></div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="tab-pane fade" id="tab-alerts">
+                <div class="row g-2">
+                    <div class="col-md-4">
+                        <div class="form-check form-switch mt-2"><input class="form-check-input" type="checkbox" id="ed-alertas" {% if cam.alertas_ativos %}checked{% endif %}><label class="form-check-label small" for="ed-alertas">Alertas ativos</label></div>
+                    </div>
+                    <div class="col-md-8">
+                        <label class="form-label small">Agenda própria (deixe vazio para usar a global)</label>
+                        <input type="text" id="ed-agenda" class="form-control form-control-sm" value="{{ cam.agenda_alertas or '' }}" placeholder="Ex.: 22:00-06:00">
+                    </div>
+                </div>
+            </div>
+
+            <div class="tab-pane fade" id="tab-zones">
+                <input type="hidden" id="ed-zonas" value='{{ cam.zonas or "{\"zonas\": []}" }}'>
+                <div class="mb-2 d-flex gap-2">
+                    <button type="button" class="btn btn-sm btn-outline-secondary" onclick="window._edZones?.newZone()">Nova zona</button>
+                    <button type="button" class="btn btn-sm btn-outline-danger" onclick="window._edZones?.clearAll()">Limpar zonas</button>
+                </div>
+                <canvas id="edit-zones-canvas" width="560" height="315" class="border rounded w-100" style="max-width: 560px; touch-action: none;"></canvas>
+            </div>
+        </div>
+
+        <hr>
+        <button type="button" class="btn btn-primary" onclick="saveCameraEdit()">Salvar alterações</button>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts_extra %}
+<script src="/static/js/zones-editor.js"></script>
+<script>
+const CAM_ID = {{ cam.id }};
+document.addEventListener("DOMContentLoaded", () => {
+    window._edZones = window.ZonesEditor("edit-zones-canvas", "ed-zonas", `/api/cameras/${CAM_ID}/snapshot`);
+});
+
+async function saveCameraEdit() {
+    const agendaVal = document.getElementById("ed-agenda").value.trim();
+    const payload = {
+        nome: document.getElementById("ed-nome").value.trim(),
+        local: document.getElementById("ed-local").value.trim() || null,
+        host: document.getElementById("ed-host").value.trim() || null,
+        porta_rtsp: parseInt(document.getElementById("ed-porta-rtsp").value, 10) || null,
+        porta_onvif: parseInt(document.getElementById("ed-porta-onvif").value, 10) || null,
+        usuario: document.getElementById("ed-usuario").value.trim() || null,
+        canal: parseInt(document.getElementById("ed-canal").value, 10) || 1,
+        caminho_personalizado: document.getElementById("ed-custom").value.trim() || null,
+        transporte: document.getElementById("ed-transporte").value,
+        habilitada: document.getElementById("ed-habilitada").checked,
+        stream_analise: document.getElementById("ed-stream").value,
+        analise_fps: parseFloat(document.getElementById("ed-fps").value) || 5,
+        movimento_sensibilidade: document.getElementById("ed-mov-sens").value,
+        modo_noturno: document.getElementById("ed-night").value,
+        analisar_rostos: document.getElementById("ed-analisar").checked,
+        movimento_ativo: document.getElementById("ed-movimento").checked,
+        alertas_ativos: document.getElementById("ed-alertas").checked,
+        agenda_alertas: agendaVal ? agendaVal : null,
+        zonas: document.getElementById("ed-zonas").value
+    };
+    const novaSenha = document.getElementById("ed-senha").value;
+    if (novaSenha) payload.senha = novaSenha;
+
+    try {
+        await window.apiFetch(`/api/cameras/${CAM_ID}`, { method: "PATCH", body: JSON.stringify(payload) });
+        alert("Alterações salvas e aplicadas.");
+        location.reload();
+    } catch (e) { alert(e.message); }
+}
+
+async function testSavedCamera() {
+    const box = document.getElementById("edit-test-result");
+    box.innerHTML = '<div class="alert alert-info small py-2">Testando conexão...</div>';
+    try {
+        const res = await window.apiFetch(`/api/cameras/${CAM_ID}/testar`, { method: "POST" });
+        const lines = (res.etapas || []).map((s) => `<li>${s.ok ? "✅" : "❌"} ${s.mensagem}</li>`).join("");
+        box.innerHTML = `<div class="alert ${res.ok ? "alert-success" : "alert-danger"} small py-2"><ul class="mb-0 ps-3">${lines}</ul></div>`;
+        if (res.snapshot_base64 && window._edZones) window._edZones.setImage(res.snapshot_base64);
+    } catch (e) {
+        box.innerHTML = `<div class="alert alert-danger small py-2">${e.message}</div>`;
+    }
+}
+
+async function restartSavedCamera() {
+    try { await window.apiFetch(`/api/cameras/${CAM_ID}/reiniciar`, { method: "POST" }); alert("Conexão reiniciada."); }
+    catch (e) { alert(e.message); }
+}
+
+async function archiveSavedCamera() {
+    if (!confirm("Arquivar esta câmera?")) return;
+    try { await window.apiFetch(`/api/cameras/${CAM_ID}/arquivar`, { method: "POST" }); location.href = "/admin/cameras"; }
+    catch (e) { alert(e.message); }
+}
+</script>
+{% endblock %}

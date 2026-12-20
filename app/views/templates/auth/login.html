@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% block title %}Entrar — {{ nome_sistema or 'Visão Casa' }}{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-center align-items-center" style="min-height: 82vh;">
+    <div class="card shadow-sm border-0 w-100" style="max-width: 400px;">
+        <div class="card-body p-4">
+            <div class="text-center mb-4">
+                <i class="bi bi-shield-lock-fill text-primary fs-1"></i>
+                <h4 class="mt-2 mb-0">{{ nome_sistema or 'Visão Casa' }}</h4>
+            </div>
+
+            {% if not has_users %}
+            <div class="alert alert-warning small" role="alert">
+                Nenhum administrador cadastrado. Execute <code>scripts/create_admin.py</code> no computador do sistema.
+            </div>
+            {% endif %}
+
+            {% if erro %}
+            <div class="alert alert-danger py-2 small" role="alert">
+                <i class="bi bi-exclamation-triangle-fill me-1"></i>{{ erro }}
+            </div>
+            {% endif %}
+
+            <form method="post" action="/login" id="login-form">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <input type="hidden" name="next_url" value="{{ next_url }}">
+
+                <div class="mb-3">
+                    <label for="email" class="form-label small fw-semibold">E-mail</label>
+                    <input type="text" class="form-control" id="email" name="email"
+                           value="{{ email }}" autocomplete="username" required autofocus>
+                </div>
+
+                <div class="mb-3">
+                    <label for="senha" class="form-label small fw-semibold">Senha</label>
+                    <div class="input-group">
+                        <input type="password" class="form-control" id="senha" name="senha"
+                               autocomplete="current-password" required>
+                        <button class="btn btn-outline-secondary" type="button" id="toggle-pwd-btn" aria-label="Mostrar senha">
+                            <i class="bi bi-eye"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="form-check mb-3">
+                    <input class="form-check-input" type="checkbox" id="lembrar" name="lembrar" value="1">
+                    <label class="form-check-label small" for="lembrar">Manter conectado por 30 dias</label>
+                </div>
+
+                <button type="submit" class="btn btn-primary w-100" id="login-submit-btn">
+                    Entrar
+                </button>
+            </form>
+
+            <div class="text-center mt-3 small text-muted">
+                Esqueceu a senha? Peça a um administrador para redefinir.
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts_extra %}
+<script>
+document.getElementById("toggle-pwd-btn")?.addEventListener("click", function () {
+    const inp = document.getElementById("senha");
+    const isPwd = inp.type === "password";
+    inp.type = isPwd ? "text" : "password";
+    this.innerHTML = isPwd ? '<i class="bi bi-eye-slash"></i>' : '<i class="bi bi-eye"></i>';
+    this.setAttribute("aria-label", isPwd ? "Ocultar senha" : "Mostrar senha");
+});
+document.getElementById("login-form")?.addEventListener("submit", function () {
+    const btn = document.getElementById("login-submit-btn");
+    if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Entrando...';
+    }
+});
+</script>
+{% endblock %}

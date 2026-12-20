@@ -1,0 +1,154 @@
+"""Controller de rostos e rotulagem em lote (§10.2)."""
+
+from __future__ import annotations
+
+import asyncio
+from typing import Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import FileResponse
+from sqlmodel import Session
+
+from app.db.session import get_session
+from app.models.entities import Rosto, Usuario
+from app.models.schemas import FaceBatchRequest, FaceLabelRequest
+from app.security.csrf import verify_csrf
+from app.security.deps import require_admin, require_user, safe_resolve_under_data_dir
+from app.services.faces_service import (
+    accept_face_suggestions,
+    ignore_faces,
+    label_faces,
+    list_faces,
+    undo_faces,
+)
+from app.sources.clustering import run_clustering_and_suggestions
+
+router = APIRouter(prefix="/api/rostos", tags=["rostos"])
+
+
+@router.get("")
+def api_list_faces(
+    status: Optional[str] = None,
+    origem: Optional[str] = None,
+    modo: Optional[str] = None,
+    cluster_id: Optional[int] = None,
+    com_sugestao: Optional[bool] = None,
+    fonte_id: Optional[int] = None,
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=200, ge=1, le=200),
+    _: Usuario = Depends(require_admin),
+    session: Session = Depends(get_session),
+) -> dict:
+    return list_faces(
+        session=session,
+        status=status,
+        origem=origem,
+        modo=modo,
+        cluster_id=cluster_id,
+        com_sugestao=com_sugestao,
+        fonte_id=fonte_id,
+        page=page,
+        page_size=page_size,
+    )
+
+
+@router.get("/{rosto_id}/recorte")
+def api_face_crop(
+    rosto_id: int,
+    request: Request,
+    _: Usuario = Depends(require_user),
+    session: Session = Depends(get_session),
+) -> FileResponse:
+    rosto = session.get(Rosto, rosto_id)
+    if rosto is None:
+        raise HTTPException(status_code=404, detail="Rosto não encontrado.")
+    path = safe_resolve_under_data_dir(rosto.recorte_path, request.app.state.settings.data_dir)
+    return FileResponse(path, media_type="image/jpeg")
+
+
+def _schedule_post_label_tasks(request: Request, affected_count: int) -> None:
+    eval_svc = getattr(request.app.state, "eval_service", None)
+    if eval_svc is not None:
+        eval_svc.schedule_debounced()
+
+    if affected_count > 20:
+        engine = request.app.state.engine
+        settings = request.app.state.settings
+
+        def _recluster():
+            with Session(engine) as sess:
+                run_clustering_and_suggestions(sess, settings)
+
+        try:
+            asyncio.get_running_loop().create_task(asyncio.to_thread(_recluster))
+        except RuntimeError:
+            pass
+
+
+@router.post("/rotular")
+async def api_label_faces(
+    payload: FaceLabelRequest,
+    request: Request,
+    _: None = Depends(verify_csrf),
+    admin: Usuario = Depends(require_admin),
+    session: Session = Depends(get_session),
+) -> dict:
+    count = label_faces(
+        session=session,
+        rosto_ids=payload.rosto_ids,
+        pessoa_id=payload.pessoa_id,
+        admin_id=admin.id,
+    )
+    _schedule_post_label_tasks(request, count)
+    return {"status": "ok", "atualizados": count}
+
+
+@router.post("/aceitar-sugestao")
+async def api_accept_suggestions(
+    payload: FaceBatchRequest,
+    request: Request,
+    _: None = Depends(verify_csrf),
+    admin: Usuario = Depends(require_admin),
+    session: Session = Depends(get_session),
+) -> dict:
+    count = accept_face_suggestions(
+        session=session,
+        rosto_ids=payload.rosto_ids,
+        admin_id=admin.id,
+    )
+    _schedule_post_label_tasks(request, count)
+    return {"status": "ok", "atualizados": count}
+
+
+@router.post("/ignorar")
+async def api_ignore_faces(
+    payload: FaceBatchRequest,
+    request: Request,
+    _: None = Depends(verify_csrf),
+    admin: Usuario = Depends(require_admin),
+    session: Session = Depends(get_session),
+) -> dict:
+    count = ignore_faces(
+        session=session,
+        rosto_ids=payload.rosto_ids,
+        admin_id=admin.id,
+    )
+    _schedule_post_label_tasks(request, count)
+    return {"status": "ok", "atualizados": count}
+
+
+@router.post("/desfazer")
+async def api_undo_faces(
+    payload: FaceBatchRequest,
+    request: Request,
+    _: None = Depends(verify_csrf),
+    admin: Usuario = Depends(require_admin),
+    session: Session = Depends(get_session),
+) -> dict:
+    count = undo_faces(
+        session=session,
+        rosto_ids=payload.rosto_ids,
+        admin_id=admin.id,
+    )
+    _schedule_post_label_tasks(request, count)
+    return {"status": "ok", "atualizados": count}

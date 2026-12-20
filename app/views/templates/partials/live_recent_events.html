@@ -1,0 +1,22 @@
+{% if not events %}
+<p class="text-muted small text-center my-3">Nenhum evento registrado ainda.</p>
+{% else %}
+<div class="list-group list-group-flush">
+    {% for ev in events %}
+    <a href="/eventos/{{ ev.id }}" class="list-group-item list-group-item-action d-flex align-items-center gap-2 px-2">
+        {% if ev.rosto_id %}
+        <img src="/api/rostos/{{ ev.rosto_id }}/recorte" alt="Rosto" class="rounded" style="width:44px;height:44px;object-fit:cover;">
+        {% endif %}
+        <div class="flex-grow-1 min-w-0">
+            <div class="d-flex justify-content-between align-items-center">
+                <span class="badge {% if ev.tipo == 'desconhecido' %}text-bg-danger{% else %}text-bg-success{% endif %}">
+                    {{ ev.pessoa_nome or 'Desconhecido' }}
+                </span>
+                <small class="text-muted">{{ ev.modo }}</small>
+            </div>
+            <small class="text-muted d-block text-truncate">{{ ev.camera_nome }} · {{ ev.ocorrido_em|format_br(tz) }}</small>
+        </div>
+    </a>
+    {% endfor %}
+</div>
+{% endif %}

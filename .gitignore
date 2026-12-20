@@ -1,0 +1,32 @@
+# Secrets and environment
+.env
+*.json
+!pyproject.toml
+!.vscode/*.json
+
+# Virtual environments
+.venv/
+venv/
+.uv/
+
+# Python caches
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# Databases and local data
+*.sqlite3
+*.sqlite3-shm
+*.sqlite3-wal
+
+# Real family photos (never commit)
+Fotos/
+
+# Cobertura e caches de ferramentas
+.coverage
+.coverage.*
+htmlcov/
+.import_linter_cache/

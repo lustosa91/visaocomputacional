@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% block title %}Evento #{{ evento.id }} — Visão Residencial{% endblock %}
+
+{% block content %}
+<div class="mb-3">
+    <a href="/eventos" class="btn btn-sm btn-outline-secondary">
+        <i class="bi bi-arrow-left me-1"></i> Voltar para Eventos
+    </a>
+</div>
+
+<div class="row g-3">
+    <div class="col-12 col-lg-8">
+        <div class="card shadow-sm border-0">
+            <div class="card-body text-center bg-dark rounded">
+                {% if evento.snapshot_disponivel %}
+                <img src="/api/eventos/{{ evento.id }}/snapshot" alt="Snapshot do evento" class="img-fluid rounded" style="max-height: 70vh;">
+                {% else %}
+                <div class="py-5 text-white-50">
+                    <i class="bi bi-image-alt fs-1 d-block mb-2"></i>
+                    Imagem expirada pela política de retenção.
+                </div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+
+    <div class="col-12 col-lg-4">
+        <div class="card shadow-sm border-0">
+            <div class="card-header bg-white fw-semibold">Detalhes do evento #{{ evento.id }}</div>
+            <div class="card-body">
+                <dl class="row small mb-3">
+                    <dt class="col-5 text-muted">Classificação</dt>
+                    <dd class="col-7">
+                        <span class="badge {% if evento.tipo == 'desconhecido' %}text-bg-danger{% else %}text-bg-success{% endif %}">
+                            {{ evento.pessoa_nome or evento.tipo|capitalize }}
+                        </span>
+                    </dd>
+                    <dt class="col-5 text-muted">Data / Hora</dt>
+                    <dd class="col-7">{{ evento.ocorrido_em|format_br(tz) }}</dd>
+                    <dt class="col-5 text-muted">Modo</dt>
+                    <dd class="col-7">{{ evento.modo|capitalize }}</dd>
+                    <dt class="col-5 text-muted">Câmera</dt>
+                    <dd class="col-7">{{ evento.camera }}</dd>
+                    <dt class="col-5 text-muted">Score</dt>
+                    <dd class="col-7">{{ evento.score if evento.score is not none else '—' }}</dd>
+                    <dt class="col-5 text-muted">Revisado</dt>
+                    <dd class="col-7">{% if evento.revisado %}Sim ({{ evento.revisado_em|format_br(tz) }}){% else %}Não{% endif %}</dd>
+                </dl>
+
+                {% if user.papel == 'admin' %}
+                <hr>
+                <h6 class="small fw-semibold mb-2">Revisão (admin)</h6>
+                <div id="review-feedback" class="mb-2"></div>
+                <div class="d-grid gap-2">
+                    <div class="input-group input-group-sm">
+                        <select id="review-person-select" class="form-select">
+                            {% for p in people %}
+                            <option value="{{ p.id }}" {% if evento.pessoa_id == p.id %}selected{% endif %}>É {{ p.nome }}</option>
+                            {% endfor %}
+                        </select>
+                        <button type="button" class="btn btn-success" onclick="submitEventReview(true)">Confirmar pessoa</button>
+                    </div>
+                    <button type="button" class="btn btn-sm btn-outline-danger" onclick="submitEventReview(false)">
+                        Desconhecido mesmo (não é ninguém da casa)
+                    </button>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts_extra %}
+<script>
+async function submitEventReview(isPerson) {
+    const sel = document.getElementById("review-person-select");
+    const pessoaId = isPerson && sel && sel.value ? parseInt(sel.value, 10) : null;
+    const fb = document.getElementById("review-feedback");
+    try {
+        await window.apiFetch("/api/eventos/{{ evento.id }}/revisar", {
+            method: "POST",
+            body: JSON.stringify({ pessoa_id: pessoaId })
+        });
+        fb.innerHTML = '<div class="alert alert-success py-1 small mb-0">Revisão salva! Recarregando...</div>';
+        setTimeout(() => location.reload(), 600);
+    } catch (err) {
+        fb.innerHTML = `<div class="alert alert-danger py-1 small mb-0">${err.message}</div>`;
+    }
+}
+</script>
+{% endblock %}

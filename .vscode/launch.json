@@ -1,0 +1,49 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "FastAPI — Visão Casa (Debug + Reload)",
+            "type": "debugpy",
+            "request": "launch",
+            "module": "uvicorn",
+            "args": [
+                "app.main:app",
+                "--host",
+                "0.0.0.0",
+                "--port",
+                "8000",
+                "--workers",
+                "1",
+                "--reload",
+                "--ssl-certfile",
+                "C:\\VisaoData\\secrets\\tls\\cert.pem",
+                "--ssl-keyfile",
+                "C:\\VisaoData\\secrets\\tls\\key.pem"
+            ],
+            "envFile": "${workspaceFolder}/.env",
+            "env": {
+                "DEBUG": "true"
+            },
+            "jinja": true,
+            "justMyCode": true
+        },
+        {
+            "name": "FastAPI — Visão Casa (Sem Reload)",
+            "type": "debugpy",
+            "request": "launch",
+            "module": "app",
+            "envFile": "${workspaceFolder}/.env",
+            "justMyCode": true
+        },
+        {
+            "name": "Pytest — Todos os Testes",
+            "type": "debugpy",
+            "request": "launch",
+            "module": "pytest",
+            "args": [
+                "-v"
+            ],
+            "justMyCode": false
+        }
+    ]
+}

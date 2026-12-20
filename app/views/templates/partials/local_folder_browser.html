@@ -1,0 +1,50 @@
+{% if erro %}
+<div class="alert alert-danger py-2 small">{{ erro }}</div>
+{% endif %}
+
+<div class="d-flex justify-content-between align-items-center mb-2">
+    <div class="small text-muted text-truncate">
+        <strong>Pasta atual:</strong> {{ listing.atual or 'Raízes permitidas' }}
+    </div>
+    {% if listing.pai %}
+    <button type="button" class="btn btn-sm btn-outline-secondary"
+            hx-get="/ui/local/pastas?caminho={{ listing.pai|urlencode }}"
+            hx-target="#local-folder-browser-body">
+        <i class="bi bi-arrow-up"></i> Subir
+    </button>
+    {% elif listing.atual %}
+    <button type="button" class="btn btn-sm btn-outline-secondary"
+            hx-get="/ui/local/pastas"
+            hx-target="#local-folder-browser-body">
+        <i class="bi bi-house"></i> Raízes
+    </button>
+    {% endif %}
+</div>
+
+<div class="list-group mb-3" style="max-height: 260px; overflow-y: auto;">
+    {% if not listing.pastas %}
+    <div class="list-group-item text-muted small">Nenhuma subpasta encontrada.</div>
+    {% endif %}
+    {% for p in listing.pastas %}
+    <div class="list-group-item d-flex justify-content-between align-items-center py-2">
+        <button type="button" class="btn btn-link btn-sm text-decoration-none p-0 text-start text-truncate"
+                hx-get="/ui/local/pastas?caminho={{ p.caminho|urlencode }}"
+                hx-target="#local-folder-browser-body">
+            <i class="bi bi-folder-fill text-warning me-1"></i> {{ p.nome }}
+        </button>
+        <button type="button" class="btn btn-sm btn-outline-primary"
+                onclick="selectLocalFolder('{{ p.caminho|replace('\\', '\\\\') }}')">
+            Selecionar
+        </button>
+    </div>
+    {% endfor %}
+</div>
+
+{% if listing.atual %}
+<div class="d-grid">
+    <button type="button" class="btn btn-primary btn-sm"
+            onclick="selectLocalFolder('{{ listing.atual|replace('\\', '\\\\') }}')">
+        Usar esta pasta: {{ listing.atual }}
+    </button>
+</div>
+{% endif %}

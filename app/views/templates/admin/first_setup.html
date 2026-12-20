@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}Configuração inicial — {{ nome_sistema }}{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-12 col-lg-8">
+        <div class="card shadow-sm border-0">
+            <div class="card-header bg-white d-flex justify-content-between align-items-center">
+                <h5 class="mb-0"><i class="bi bi-magic text-primary me-2"></i>Assistente de primeira configuração</h5>
+                <a href="/" class="btn btn-sm btn-outline-secondary">Pular e ir para o painel</a>
+            </div>
+            <div class="card-body">
+                <div class="list-group">
+                    <div class="list-group-item d-flex justify-content-between align-items-center flex-wrap gap-2">
+                        <div>
+                            <h6 class="mb-1">1. Cadastrar a primeira câmera (Yoosee pré-selecionada)</h6>
+                            <small class="text-muted">Informe o IP e a senha definida no app Yoosee, ou faça descoberta na rede.</small>
+                        </div>
+                        <div class="d-flex gap-2">
+                            <a href="/admin/cameras/descobrir" class="btn btn-sm btn-outline-secondary">Descobrir</a>
+                            <a href="/admin/cameras/nova?driver=yoosee&host=192.168.1.65" class="btn btn-sm btn-primary">Cadastrar câmera</a>
+                        </div>
+                    </div>
+                    <div class="list-group-item d-flex justify-content-between align-items-center flex-wrap gap-2">
+                        <div>
+                            <h6 class="mb-1">2. Escolher fonte de fotos da família (opcional)</h6>
+                            <small class="text-muted">Pasta local, envio pelo navegador ou Google Drive.</small>
+                        </div>
+                        <a href="/admin/fontes" class="btn btn-sm btn-outline-primary">Configurar fontes</a>
+                    </div>
+                    <div class="list-group-item d-flex justify-content-between align-items-center flex-wrap gap-2">
+                        <div>
+                            <h6 class="mb-1">3. Alertas no Telegram (opcional)</h6>
+                            <small class="text-muted">Receba foto no celular quando uma pessoa desconhecida passar.</small>
+                        </div>
+                        <a href="/admin/config?tab=telegram" class="btn btn-sm btn-outline-primary">Configurar Telegram</a>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Painel administrativo — {{ nome_sistema }}{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h4 class="mb-0"><i class="bi bi-speedometer2 text-primary me-2"></i>Painel administrativo</h4>
+    <span class="badge text-bg-light border">Atualiza a cada 15s</span>
+</div>
+
+<div hx-get="/ui/admin/painel" hx-trigger="every 15s" hx-swap="innerHTML">
+    {% include "partials/admin_dashboard_cards.html" %}
+</div>
+
+<div class="card shadow-sm border-0 mt-4">
+    <div class="card-header bg-white d-flex justify-content-between align-items-center">
+        <span class="fw-semibold">Fontes de fotos</span>
+        <a href="/admin/fontes" class="btn btn-sm btn-outline-primary">Gerenciar fontes</a>
+    </div>
+    <div class="card-body table-responsive p-0">
+        <table class="table table-sm mb-0 align-middle">
+            <thead><tr><th>Fonte</th><th>Tipo</th><th>Última sync</th><th>Erro</th></tr></thead>
+            <tbody>
+                {% for f in painel.fontes %}
+                <tr>
+                    <td>{{ f.nome }}</td>
+                    <td><span class="badge text-bg-light border">{{ f.tipo }}</span></td>
+                    <td class="small">{{ f.ultima_sync_em|format_br(tz) }}</td>
+                    <td class="small text-danger">{{ f.ultimo_erro or '—' }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

@@ -1,0 +1,181 @@
+"""Serviço de eventos e revisão de eventos com filtro por câmeras permitidas (§3.3, §7)."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any, Optional
+
+from fastapi import HTTPException
+from sqlmodel import Session, select
+
+from app.models.entities import Camera, Evento, Pessoa, Rosto
+from app.services.audit_service import log_audit
+from app.services.config_service import increment_gallery_version
+from app.timeutil import ensure_utc, utc_now
+
+
+def list_events(
+    session: Session,
+    tipo: str | None = None,
+    modo: str | None = None,
+    de: datetime | None = None,
+    ate: datetime | None = None,
+    revisado: bool | None = None,
+    pessoa_id: int | None = None,
+    camera_id: int | None = None,
+    allowed_camera_ids: Optional[set[int]] = None,
+    page: int = 1,
+    page_size: int = 50,
+) -> dict[str, Any]:
+    page = max(1, page)
+    page_size = max(1, min(200, page_size))
+
+    if allowed_camera_ids is not None and not allowed_camera_ids:
+        return {"items": [], "total": 0, "page": page, "page_size": page_size}
+
+    if camera_id is not None and allowed_camera_ids is not None and camera_id not in allowed_camera_ids:
+        return {"items": [], "total": 0, "page": page, "page_size": page_size}
+
+    stmt = select(Evento)
+    if allowed_camera_ids is not None:
+        stmt = stmt.where(Evento.camera_id.in_(allowed_camera_ids))
+    if camera_id is not None:
+        stmt = stmt.where(Evento.camera_id == camera_id)
+    if tipo:
+        stmt = stmt.where(Evento.tipo == tipo)
+    if modo:
+        stmt = stmt.where(Evento.modo == modo)
+    if revisado is not None:
+        stmt = stmt.where(Evento.revisado == revisado)
+    if pessoa_id is not None:
+        stmt = stmt.where(Evento.pessoa_id == pessoa_id)
+    if de is not None:
+        stmt = stmt.where(Evento.ocorrido_em >= ensure_utc(de))
+    if ate is not None:
+        stmt = stmt.where(Evento.ocorrido_em <= ensure_utc(ate))
+
+    stmt = stmt.order_by(Evento.ocorrido_em.desc())
+    all_events = list(session.exec(stmt).all())
+    total = len(all_events)
+    start = (page - 1) * page_size
+    sliced = all_events[start : start + page_size]
+
+    people_map = {p.id: p.nome for p in session.exec(select(Pessoa)).all()}
+    cam_map = {c.id: c.nome for c in session.exec(select(Camera)).all()}
+
+    items = []
+    for ev in sliced:
+        rosto = session.exec(select(Rosto).where(Rosto.evento_id == ev.id)).first()
+        items.append(
+            {
+                "id": ev.id,
+                "uuid": ev.uuid,
+                "tipo": ev.tipo,
+                "pessoa_id": ev.pessoa_id,
+                "pessoa_nome": people_map.get(ev.pessoa_id) if ev.pessoa_id else None,
+                "score": round(ev.score, 3) if ev.score is not None else None,
+                "camera_id": ev.camera_id,
+                "camera": cam_map.get(ev.camera_id, f"Câmera #{ev.camera_id}"),
+                "camera_nome": cam_map.get(ev.camera_id, f"Câmera #{ev.camera_id}"),
+                "modo": ev.modo,
+                "snapshot_disponivel": bool(ev.snapshot_path),
+                "rosto_id": rosto.id if rosto else None,
+                "ocorrido_em": ev.ocorrido_em,
+                "alerta_enviado": ev.alerta_enviado,
+                "revisado": ev.revisado,
+                "revisado_em": ev.revisado_em,
+            }
+        )
+
+    return {"items": items, "total": total, "page": page, "page_size": page_size}
+
+
+def get_event_detail(
+    session: Session,
+    evento_id: int,
+    allowed_camera_ids: Optional[set[int]] = None,
+) -> dict[str, Any]:
+    ev = session.get(Evento, evento_id)
+    if ev is None:
+        raise HTTPException(status_code=404, detail="Evento não encontrado.")
+    if allowed_camera_ids is not None and ev.camera_id not in allowed_camera_ids:
+        raise HTTPException(status_code=404, detail="Evento não encontrado.")
+
+    rosto = session.exec(select(Rosto).where(Rosto.evento_id == ev.id)).first()
+    pessoa = session.get(Pessoa, ev.pessoa_id) if ev.pessoa_id else None
+    cam = session.get(Camera, ev.camera_id)
+    cam_name = cam.nome if cam else f"Câmera #{ev.camera_id}"
+
+    return {
+        "id": ev.id,
+        "uuid": ev.uuid,
+        "tipo": ev.tipo,
+        "pessoa_id": ev.pessoa_id,
+        "pessoa_nome": pessoa.nome if pessoa else None,
+        "score": round(ev.score, 3) if ev.score is not None else None,
+        "camera_id": ev.camera_id,
+        "camera": cam_name,
+        "camera_nome": cam_name,
+        "modo": ev.modo,
+        "snapshot_path": ev.snapshot_path,
+        "snapshot_disponivel": bool(ev.snapshot_path),
+        "rosto_id": rosto.id if rosto else None,
+        "ocorrido_em": ev.ocorrido_em,
+        "alerta_enviado": ev.alerta_enviado,
+        "revisado": ev.revisado,
+        "revisado_por": ev.revisado_por,
+        "revisado_em": ev.revisado_em,
+    }
+
+
+def review_event(
+    session: Session,
+    evento_id: int,
+    pessoa_id: Optional[int],
+    admin_id: int,
+) -> Evento:
+    """Revisa evento desconhecido ou reconhecido (§7)."""
+    ev = session.get(Evento, evento_id)
+    if ev is None:
+        raise HTTPException(status_code=404, detail="Evento não encontrado.")
+
+    if pessoa_id is not None:
+        person = session.get(Pessoa, pessoa_id)
+        if person is None:
+            raise HTTPException(status_code=404, detail="Pessoa não encontrada.")
+
+    rosto = session.exec(select(Rosto).where(Rosto.evento_id == ev.id)).first()
+    now = utc_now()
+
+    if pessoa_id is not None:
+        ev.pessoa_id = pessoa_id
+        if rosto is not None:
+            rosto.status = "rotulado"
+            rosto.pessoa_id = pessoa_id
+            rosto.rotulado_por = admin_id
+            rosto.rotulado_em = now
+            session.add(rosto)
+    else:
+        ev.pessoa_id = None
+        if rosto is not None:
+            rosto.status = "ignorado"
+            rosto.pessoa_id = None
+            rosto.rotulado_por = admin_id
+            rosto.rotulado_em = now
+            session.add(rosto)
+
+    ev.revisado = True
+    ev.revisado_por = admin_id
+    ev.revisado_em = now
+    session.add(ev)
+
+    increment_gallery_version(session)
+    log_audit(
+        session,
+        acao="revisar_evento",
+        usuario_id=admin_id,
+        detalhe={"evento_id": ev.id, "pessoa_id": pessoa_id},
+    )
+    session.commit()
+    session.refresh(ev)
+    return ev

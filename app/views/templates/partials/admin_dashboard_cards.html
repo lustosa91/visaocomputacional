@@ -1,0 +1,55 @@
+<div class="row g-3">
+    <div class="col-12 col-md-6 col-xl-3">
+        <div class="card shadow-sm border-0 h-100">
+            <div class="card-body">
+                <div class="text-muted small">Câmeras</div>
+                <div class="fs-4 fw-bold">{{ painel.cameras.online }} / {{ painel.cameras.total }} online</div>
+                <div class="small text-muted">Offline: {{ painel.cameras.offline }} · Desab.: {{ painel.cameras.desabilitadas }}</div>
+                <a href="/admin/cameras" class="btn btn-sm btn-outline-primary mt-2">Gerenciar</a>
+            </div>
+        </div>
+    </div>
+    <div class="col-12 col-md-6 col-xl-3">
+        <div class="card shadow-sm border-0 h-100">
+            <div class="card-body">
+                <div class="text-muted small">Eventos hoje</div>
+                <div class="fs-4 fw-bold">{{ painel.eventos_hoje.desconhecidos_alertados + painel.eventos_hoje.desconhecidos_cooldown }} desc.</div>
+                <div class="small text-muted">Alertados: {{ painel.eventos_hoje.desconhecidos_alertados }} · Rec.: {{ painel.eventos_hoje.reconhecidos }}</div>
+                <a href="/eventos?tipo=desconhecido&revisado=false" class="btn btn-sm btn-outline-danger mt-2">
+                    {{ painel.desconhecidos_nao_revisados }} não revisados
+                </a>
+            </div>
+        </div>
+    </div>
+    <div class="col-12 col-md-6 col-xl-3">
+        <div class="card shadow-sm border-0 h-100">
+            <div class="card-body">
+                <div class="text-muted small">Acurácia atual</div>
+                <div class="fs-5 fw-bold">
+                    Dia: {{ "%.1f%%"|format(painel.acuracia.dia) if painel.acuracia.dia is not none else '—' }}
+                    · Noite: {{ "%.1f%%"|format(painel.acuracia.noite) if painel.acuracia.noite is not none else '—' }}
+                </div>
+                <div class="small text-muted">{{ painel.rostos_pendentes }} rostos pendentes</div>
+                <div class="d-flex gap-1 mt-2">
+                    <a href="/admin/desempenho" class="btn btn-sm btn-outline-primary">Desempenho</a>
+                    <a href="/admin/rotular" class="btn btn-sm btn-outline-secondary">Rotular</a>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="col-12 col-md-6 col-xl-3">
+        <div class="card shadow-sm border-0 h-100">
+            <div class="card-body">
+                <div class="text-muted small">Recursos do servidor</div>
+                <div class="small">CPU: <strong>{{ painel.recursos.cpu_pct }}%</strong> · RAM proc: <strong>{{ painel.recursos.ram_proc_mb }} MB</strong></div>
+                <div class="small {% if painel.recursos.alerta_disco %}text-danger fw-bold{% endif %}">
+                    Disco livre: <strong>{{ painel.recursos.disco_livre_gb }} GB</strong>
+                </div>
+                <div class="small text-muted">
+                    Último backup: {{ painel.recursos.ultimo_backup.nome if painel.recursos.ultimo_backup else 'Nenhum' }}
+                </div>
+                <a href="/admin/sistema" class="btn btn-sm btn-outline-secondary mt-2">Sistema</a>
+            </div>
+        </div>
+    </div>
+</div>

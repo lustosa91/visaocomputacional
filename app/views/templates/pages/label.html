@@ -1,0 +1,243 @@
+{% extends "base.html" %}
+{% block title %}Rotular — Visão Residencial{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+    <h4 class="mb-0"><i class="bi bi-tags text-primary me-2"></i>Rotular rostos ({{ total }})</h4>
+    <span class="text-muted small">Recomendado: pelo menos 5 rostos por pessoa</span>
+</div>
+
+<div id="accuracy-update-banner" class="alert alert-info d-none py-2 small" role="alert"></div>
+
+<!-- Filtros -->
+<form method="get" action="/admin/rotular" class="card shadow-sm border-0 mb-3">
+    <div class="card-body">
+        <div class="row g-2 align-items-end">
+            <div class="col-6 col-md-2">
+                <label class="form-label small mb-1">Origem</label>
+                <select name="origem" class="form-select form-select-sm">
+                    <option value="">Todas</option>
+                    <option value="fonte" {% if filters.origem == 'fonte' %}selected{% endif %}>Fonte de fotos</option>
+                    <option value="evento" {% if filters.origem == 'evento' %}selected{% endif %}>Câmera</option>
+                </select>
+            </div>
+            <div class="col-6 col-md-2">
+                <label class="form-label small mb-1">Modo</label>
+                <select name="modo" class="form-select form-select-sm">
+                    <option value="">Todos</option>
+                    <option value="dia" {% if filters.modo == 'dia' %}selected{% endif %}>Dia</option>
+                    <option value="noite" {% if filters.modo == 'noite' %}selected{% endif %}>Noite</option>
+                </select>
+            </div>
+            <div class="col-6 col-md-2">
+                <label class="form-label small mb-1">Qualidade / Status</label>
+                <select name="status" class="form-select form-select-sm">
+                    <option value="">Pendentes + Baixa qual.</option>
+                    <option value="pendente" {% if filters.status == 'pendente' %}selected{% endif %}>Somente válidos</option>
+                    <option value="baixa_qualidade" {% if filters.status == 'baixa_qualidade' %}selected{% endif %}>Baixa qualidade</option>
+                </select>
+            </div>
+            <div class="col-6 col-md-2">
+                <label class="form-label small mb-1">Sugestão</label>
+                <select name="com_sugestao" class="form-select form-select-sm">
+                    <option value="">Todas</option>
+                    <option value="true" {% if filters.com_sugestao == 'true' %}selected{% endif %}>Com sugestão</option>
+                    <option value="false" {% if filters.com_sugestao == 'false' %}selected{% endif %}>Sem sugestão</option>
+                </select>
+            </div>
+            <div class="col-6 col-md-2">
+                <label class="form-label small mb-1">Fonte</label>
+                <select name="fonte_id" class="form-select form-select-sm">
+                    <option value="">Todas</option>
+                    {% for s in sources %}
+                    <option value="{{ s.id }}" {% if filters.fonte_id == (s.id|string) %}selected{% endif %}>{{ s.nome }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-6 col-md-2 d-flex gap-1">
+                <button type="submit" class="btn btn-sm btn-primary flex-grow-1">Filtrar</button>
+                <a href="/admin/rotular" class="btn btn-sm btn-outline-secondary">Limpar</a>
+            </div>
+        </div>
+    </div>
+</form>
+
+<!-- Barra de ações em lote -->
+<div class="card shadow-sm border-0 sticky-label-bar mb-3">
+    <div class="card-body py-2 d-flex flex-wrap align-items-center gap-2">
+        <span class="badge text-bg-primary" id="selected-count">0 selecionados</span>
+        <button type="button" class="btn btn-sm btn-outline-secondary" onclick="selectSameSuggestion()">
+            Selecionar com mesma sugestão
+        </button>
+        <button type="button" class="btn btn-sm btn-outline-secondary" onclick="clearSelection()">
+            Limpar seleção
+        </button>
+
+        <div class="ms-auto d-flex flex-wrap align-items-center gap-2">
+            <div class="input-group input-group-sm" style="width: auto;">
+                <select id="label-person-select" class="form-select">
+                    <option value="">Escolha a pessoa...</option>
+                    {% for p in people %}
+                    <option value="{{ p.id }}">{{ p.nome }}</option>
+                    {% endfor %}
+                </select>
+                <button type="button" class="btn btn-success" onclick="batchLabel()">Atribuir</button>
+                <button type="button" class="btn btn-outline-primary" data-bs-toggle="modal" data-bs-target="#newPersonModal" title="Nova pessoa">
+                    <i class="bi bi-person-plus"></i>
+                </button>
+            </div>
+            <button type="button" class="btn btn-sm btn-primary" onclick="batchAcceptSuggestion()">Aceitar sugestão</button>
+            <button type="button" class="btn btn-sm btn-outline-danger" onclick="batchIgnore()">Ignorar</button>
+        </div>
+    </div>
+</div>
+
+<div id="label-grid-container">
+    {% include "partials/label_grid.html" %}
+</div>
+
+<!-- Modal Nova Pessoa Inline -->
+<div class="modal fade" id="newPersonModal" tabindex="-1">
+    <div class="modal-dialog modal-sm">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h6 class="modal-title">Nova pessoa</h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="mb-2">
+                    <label class="form-label small">Nome</label>
+                    <input type="text" id="inline-person-name" class="form-control form-control-sm">
+                </div>
+                <div class="mb-2">
+                    <label class="form-label small">Tipo</label>
+                    <select id="inline-person-type" class="form-select form-select-sm">
+                        <option value="morador">Morador</option>
+                        <option value="visitante_frequente">Visitante frequente</option>
+                    </select>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-sm btn-primary" onclick="createInlinePerson()">Criar</button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts_extra %}
+<script>
+let lastClickedCard = null;
+
+function getSelectedIds() {
+    return Array.from(document.querySelectorAll(".face-card.selected")).map((el) => parseInt(el.dataset.faceId, 10));
+}
+
+function updateSelectedCounter() {
+    const n = document.querySelectorAll(".face-card.selected").length;
+    document.getElementById("selected-count").textContent = `${n} selecionados`;
+}
+
+function toggleFaceSelection(event, card) {
+    const allCards = Array.from(document.querySelectorAll(".face-card"));
+    if (event.shiftKey && lastClickedCard) {
+        const i1 = allCards.indexOf(lastClickedCard);
+        const i2 = allCards.indexOf(card);
+        if (i1 !== -1 && i2 !== -1) {
+            const [start, end] = i1 < i2 ? [i1, i2] : [i2, i1];
+            for (let i = start; i <= end; i++) {
+                allCards[i].classList.add("selected");
+            }
+            updateSelectedCounter();
+            return;
+        }
+    }
+    card.classList.toggle("selected");
+    lastClickedCard = card;
+    updateSelectedCounter();
+}
+
+function selectCluster(btn) {
+    const box = btn.closest("[data-cluster-box]");
+    if (!box) return;
+    box.querySelectorAll(".face-card").forEach((c) => c.classList.add("selected"));
+    updateSelectedCounter();
+}
+
+function selectSameSuggestion() {
+    const selected = Array.from(document.querySelectorAll(".face-card.selected"));
+    const sugIds = new Set(selected.map((c) => c.dataset.suggestionId).filter(Boolean));
+    if (sugIds.size === 0) {
+        alert("Selecione primeiro um rosto que possua sugestão.");
+        return;
+    }
+    document.querySelectorAll(".face-card").forEach((c) => {
+        if (sugIds.has(c.dataset.suggestionId)) {
+            c.classList.add("selected");
+        }
+    });
+    updateSelectedCounter();
+}
+
+function clearSelection() {
+    document.querySelectorAll(".face-card.selected").forEach((c) => c.classList.remove("selected"));
+    updateSelectedCounter();
+}
+
+async function createInlinePerson() {
+    const nome = document.getElementById("inline-person-name").value.trim();
+    const tipo = document.getElementById("inline-person-type").value;
+    if (!nome) return;
+    try {
+        const p = await window.apiFetch("/api/pessoas", {
+            method: "POST",
+            body: JSON.stringify({ nome, tipo })
+        });
+        const sel = document.getElementById("label-person-select");
+        const opt = new Option(p.nome, p.id, true, true);
+        sel.add(opt);
+        bootstrap.Modal.getInstance(document.getElementById("newPersonModal")).hide();
+        document.getElementById("inline-person-name").value = "";
+    } catch (err) {
+        alert(err.message);
+    }
+}
+
+async function _runBatch(url, bodyObj) {
+    try {
+        await window.apiFetch(url, { method: "POST", body: JSON.stringify(bodyObj) });
+        location.reload();
+    } catch (err) {
+        alert(err.message);
+    }
+}
+
+function batchLabel() {
+    const ids = getSelectedIds();
+    const pid = document.getElementById("label-person-select").value;
+    if (!ids.length || !pid) {
+        alert("Selecione ao menos um rosto e escolha a pessoa.");
+        return;
+    }
+    _runBatch("/api/rostos/rotular", { rosto_ids: ids, pessoa_id: parseInt(pid, 10) });
+}
+
+function batchAcceptSuggestion() {
+    const ids = getSelectedIds();
+    if (!ids.length) {
+        alert("Selecione ao menos um rosto com sugestão.");
+        return;
+    }
+    _runBatch("/api/rostos/aceitar-sugestao", { rosto_ids: ids });
+}
+
+function batchIgnore() {
+    const ids = getSelectedIds();
+    if (!ids.length) {
+        alert("Selecione ao menos um rosto.");
+        return;
+    }
+    _runBatch("/api/rostos/ignorar", { rosto_ids: ids });
+}
+</script>
+{% endblock %}

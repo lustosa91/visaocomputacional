@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+{% block title %}Fontes de fotos — {{ nome_sistema }}{% endblock %}
+
+{% block content %}
+<h4 class="mb-3"><i class="bi bi-folder2-open text-primary me-2"></i>Fontes de fotos</h4>
+
+<div class="row g-3 mb-3">
+    <div class="col-12 col-lg-6">
+        <div class="card shadow-sm border-0 h-100">
+            <div class="card-header bg-white fw-semibold">Adicionar pasta local</div>
+            <div class="card-body">
+                <div class="input-group input-group-sm mb-2">
+                    <input type="text" id="local-path-input" class="form-control" placeholder="Ex.: {{ local_roots.split(';')[0] }}">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#localBrowserModal"
+                            hx-get="/ui/local/pastas" hx-target="#local-folder-browser-body">Navegar</button>
+                    <button type="button" class="btn btn-primary" onclick="addLocalSource()">Adicionar</button>
+                </div>
+                <small class="text-muted">Raízes permitidas: {{ local_roots }}</small>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-12 col-lg-6">
+        <div class="card shadow-sm border-0 h-100">
+            <div class="card-header bg-white fw-semibold">Adicionar Google Drive (opcional)</div>
+            <div class="card-body">
+                {% if drive_info.configurada %}
+                <p class="small mb-2">
+                    Conta de serviço: <code>{{ drive_info.email }}</code>
+                    <button type="button" class="btn btn-sm btn-outline-secondary py-0" onclick="navigator.clipboard.writeText('{{ drive_info.email }}')">Copiar</button>
+                </p>
+                <div class="input-group input-group-sm">
+                    <input type="text" id="drive-url-input" class="form-control" placeholder="Link ou ID da pasta do Drive">
+                    <button type="button" class="btn btn-primary" onclick="addDriveSource()">Adicionar</button>
+                </div>
+                {% else %}
+                <div class="alert alert-light border small mb-0">
+                    Google Drive não configurado. Salve <code>DATA_DIR\secrets\gdrive-sa.json</code> para habilitar.
+                </div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="card shadow-sm border-0">
+    <div class="card-header bg-white d-flex justify-content-between align-items-center">
+        <span class="fw-semibold">Fontes cadastradas</span>
+        <button type="button" class="btn btn-sm btn-primary" onclick="triggerSync(null)">Sincronizar todas</button>
+    </div>
+    <div class="card-body" id="sources-list-container">
+        {% include "partials/sources_list.html" %}
+    </div>
+    <div class="px-3 pb-3" id="config-sync-progress"></div>
+</div>
+
+<div class="modal fade" id="localBrowserModal" tabindex="-1">
+    <div class="modal-dialog"><div class="modal-content">
+        <div class="modal-header"><h6 class="modal-title">Escolher pasta local</h6><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+        <div class="modal-body" id="local-folder-browser-body">Carregando...</div>
+    </div></div>
+</div>
+{% endblock %}
+
+{% block scripts_extra %}
+<script>
+function selectLocalFolder(path) {
+    document.getElementById("local-path-input").value = path;
+    bootstrap.Modal.getInstance(document.getElementById("localBrowserModal")).hide();
+}
+async function addLocalSource() {
+    const caminho = document.getElementById("local-path-input").value.trim();
+    if (!caminho) return;
+    try { await window.apiFetch("/api/fontes", { method: "POST", body: JSON.stringify({ tipo: "local", caminho }) }); location.reload(); }
+    catch (e) { alert(e.message); }
+}
+async function addDriveSource() {
+    const url_ou_id = document.getElementById("drive-url-input").value.trim();
+    if (!url_ou_id) return;
+    try { await window.apiFetch("/api/fontes", { method: "POST", body: JSON.stringify({ tipo: "drive", url_ou_id }) }); location.reload(); }
+    catch (e) { alert(e.message); }
+}
+async function toggleSource(id, ativo) {
+    try { await window.apiFetch(`/api/fontes/${id}`, { method: "PATCH", body: JSON.stringify({ ativo }) }); location.reload(); }
+    catch (e) { alert(e.message); }
+}
+async function deleteSource(id) {
+    if (!confirm("Remover esta fonte?")) return;
+    try { await window.apiFetch(`/api/fontes/${id}`, { method: "DELETE" }); location.reload(); }
+    catch (e) { alert(e.message); }
+}
+async function triggerSync(fonte_id) {
+    try {
+        const res = await window.apiFetch("/api/sync", { method: "POST", body: JSON.stringify({ fonte_id }) });
+        if (res.execucao_id && window.htmx) {
+            htmx.ajax("GET", `/ui/sync/${res.execucao_id}/progresso`, { target: "#config-sync-progress", swap: "innerHTML" });
+        }
+    } catch (e) { alert(e.message); }
+}
+</script>
+{% endblock %}

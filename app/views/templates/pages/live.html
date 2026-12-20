@@ -1,0 +1,99 @@
+{% extends "base.html" %}
+{% block title %}Ao vivo — {{ nome_sistema }}{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+    <h4 class="mb-0"><i class="bi bi-grid-fill text-primary me-2"></i>Câmeras ao vivo</h4>
+    <div class="btn-group btn-group-sm d-none d-xl-inline-flex" role="group" aria-label="Colunas na grade">
+        <button type="button" class="btn btn-outline-secondary" data-grid-cols="1">1 col</button>
+        <button type="button" class="btn btn-outline-secondary" data-grid-cols="2">2 col</button>
+        <button type="button" class="btn btn-outline-secondary" data-grid-cols="3">3 col</button>
+    </div>
+</div>
+
+{% if not has_min_gallery %}
+<div class="alert alert-warning d-flex align-items-center justify-content-between flex-wrap gap-2" role="alert">
+    <div>
+        <i class="bi bi-exclamation-circle-fill me-2"></i>
+        <strong>Cadastre a família antes de ativar os alertas.</strong>
+        Os alertas de desconhecido ficam suspensos até existir pelo menos uma pessoa com 3 ou mais rostos rotulados.
+    </div>
+    {% if user.papel == 'admin' %}
+    <a href="/admin/rotular" class="btn btn-sm btn-warning">Ir para Rotular</a>
+    {% endif %}
+</div>
+{% endif %}
+
+<div class="row g-3">
+    <div class="col-12 col-xl-9">
+        {% if not cameras %}
+        <div class="alert alert-light border text-center py-4">
+            Nenhuma câmera cadastrada ou liberada.
+            {% if user.papel == 'admin' %}
+            <div class="mt-2"><a href="/admin/cameras/nova" class="btn btn-sm btn-primary">Cadastrar primeira câmera</a></div>
+            {% endif %}
+        </div>
+        {% else %}
+        <div id="camera-grid" class="row g-3 row-cols-1 row-cols-md-2 row-cols-xl-2">
+            {% for c in cameras %}
+            <div class="col">
+                <div class="card shadow-sm border-0 h-100" data-cam-card="{{ c.id }}">
+                    <div class="card-header bg-white d-flex justify-content-between align-items-center py-2">
+                        <strong class="text-truncate">{{ c.nome }}</strong>
+                        <div class="d-flex gap-1">
+                            <span class="badge {% if c.status == 'online' %}text-bg-success{% elif c.status == 'reconectando' %}text-bg-warning{% else %}text-bg-danger{% endif %}" data-cam-status-badge>{{ c.status }}</span>
+                            <span class="badge {% if c.modo == 'noite' %}text-bg-dark{% else %}text-bg-warning{% endif %}" data-cam-mode-badge>{{ 'Noite' if c.modo == 'noite' else 'Dia' }}</span>
+                            <span class="badge {% if c.analisando %}text-bg-primary{% else %}text-bg-secondary{% endif %}" data-cam-analyzing-badge>{{ 'Analisando' if c.analisando else 'Em espera' }}</span>
+                        </div>
+                    </div>
+                    <div class="card-body p-2 bg-dark text-center position-relative" style="cursor:pointer; min-height: 180px;"
+                         onclick="openCameraZoom({{ c.id }}, '{{ c.nome|replace("'", "\\'") }}')">
+                        <img data-cam-snapshot="{{ c.id }}" alt="{{ c.nome }}" class="img-fluid rounded d-none" style="max-height: 260px; width: 100%; object-fit: cover;">
+                        <div data-cam-offline class="text-white-50 py-5 small">
+                            <i class="bi bi-camera-video-off fs-3 d-block mb-1"></i>
+                            Sem imagem no momento
+                            {% if c.ultimo_quadro_em %}<br><small>Último quadro: {{ c.ultimo_quadro_em }}</small>{% endif %}
+                        </div>
+                    </div>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+        {% endif %}
+    </div>
+
+    <div class="col-12 col-xl-3">
+        <div class="card shadow-sm border-0 h-100">
+            <div class="card-header bg-white d-flex justify-content-between align-items-center">
+                <span class="fw-semibold">Últimos eventos</span>
+                <a href="/eventos" class="btn btn-sm btn-outline-primary">Ver todos</a>
+            </div>
+            <div class="card-body p-2" id="live-recent-events">
+                {% include "partials/live_recent_events.html" %}
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Modal Visão Ampliada (MJPEG) -->
+<div class="modal fade" id="cameraZoomModal" tabindex="-1">
+    <div class="modal-dialog modal-xl modal-dialog-centered">
+        <div class="modal-content bg-dark text-white">
+            <div class="modal-header border-secondary">
+                <h5 class="modal-title" id="cameraZoomTitle">Câmera</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body text-center p-2">
+                <img id="cameraZoomStream" src="" alt="Stream MJPEG" class="img-fluid rounded" style="max-height: 75vh;">
+            </div>
+            <div class="modal-footer border-secondary">
+                <a id="cameraZoomEventsLink" href="/eventos" class="btn btn-sm btn-outline-light">Eventos desta câmera</a>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts_extra %}
+<script src="/static/js/camera-grid.js"></script>
+{% endblock %}

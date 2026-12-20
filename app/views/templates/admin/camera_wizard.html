@@ -1,0 +1,373 @@
+{% extends "base.html" %}
+{% block title %}Nova câmera — {{ nome_sistema }}{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h4 class="mb-0"><i class="bi bi-plus-circle text-primary me-2"></i>Assistente de nova câmera</h4>
+    <a href="/admin/cameras" class="btn btn-sm btn-outline-secondary">Voltar</a>
+</div>
+
+<div class="card shadow-sm border-0">
+    <div class="card-body">
+        <!-- Passo 0: Descoberta automática -->
+        <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+            <h6 class="fw-semibold mb-0 me-auto">Procurar câmeras na rede</h6>
+            <button type="button" class="btn btn-sm btn-primary" id="btn-wiz-discover" onclick="wizardDiscover()">
+                <i class="bi bi-search me-1"></i> Procurar automaticamente
+            </button>
+        </div>
+        <p class="small text-muted mb-2">
+            Busca por ONVIF e varredura RTSP na sub-rede local; identifica Yoosee, iCSee/XMEye e outros fabricantes.
+            Clique em <strong>Usar</strong> para preencher o assistente, ou escolha o fabricante manualmente abaixo.
+        </p>
+        <div id="wiz-discovery-status" class="mb-2"></div>
+        <div id="wiz-discovery-results" class="mb-3"></div>
+        <hr>
+
+        <!-- Passo 1: Fabricante -->
+        <h6 class="fw-semibold mb-2">1. Fabricante / Driver</h6>
+        <div class="row g-2 mb-3" id="driver-cards">
+            {% for d in drivers %}
+            <div class="col-6 col-md-4 col-lg-3">
+                <button type="button"
+                        class="btn w-100 text-start btn-sm {% if d.id == prefill.driver %}btn-primary{% else %}btn-outline-secondary{% endif %}"
+                        data-driver-btn="{{ d.id }}"
+                        onclick="selectDriver('{{ d.id }}')">
+                    <div class="fw-semibold text-truncate">{{ d.nome }}</div>
+                </button>
+            </div>
+            {% endfor %}
+        </div>
+        <div id="driver-instructions" class="alert alert-info small py-2 mb-3"></div>
+
+        <!-- Passo 2: Conexão -->
+        <h6 class="fw-semibold mb-2">2. Conexão</h6>
+        <div class="row g-2 mb-3">
+            <div class="col-md-4"><label class="form-label small">Nome *</label><input type="text" id="cam-nome" class="form-control form-control-sm" maxlength="40" placeholder="Ex.: Portão" required></div>
+            <div class="col-md-4"><label class="form-label small">Local</label><input type="text" id="cam-local" class="form-control form-control-sm" placeholder="Ex.: Frente da casa"></div>
+            <div class="col-md-4" id="wrap-host"><label class="form-label small">Host / IP *</label><input type="text" id="cam-host" class="form-control form-control-sm" value="{{ prefill.host or '192.168.1.65' }}"></div>
+            <div class="col-md-2" id="wrap-porta-rtsp"><label class="form-label small">Porta RTSP</label><input type="number" id="cam-porta-rtsp" class="form-control form-control-sm" value="{{ prefill.porta_rtsp or '' }}"></div>
+            <div class="col-md-2" id="wrap-porta-onvif"><label class="form-label small">Porta ONVIF</label><input type="number" id="cam-porta-onvif" class="form-control form-control-sm" value="{{ prefill.porta_onvif or '' }}"></div>
+            <div class="col-md-3" id="wrap-usuario"><label class="form-label small">Usuário</label><input type="text" id="cam-usuario" class="form-control form-control-sm"></div>
+            <div class="col-md-3" id="wrap-senha"><label class="form-label small" id="lbl-senha">Senha</label><input type="password" id="cam-senha" class="form-control form-control-sm"></div>
+            <div class="col-md-2" id="wrap-canal"><label class="form-label small">Canal</label><input type="number" id="cam-canal" class="form-control form-control-sm" value="1" min="1"></div>
+            <div class="col-md-4" id="wrap-custom"><label class="form-label small">Caminho / URL / Índice</label><input type="text" id="cam-custom" class="form-control form-control-sm"></div>
+            <div class="col-md-3" id="wrap-transporte">
+                <label class="form-label small">Transporte</label>
+                <select id="cam-transporte" class="form-select form-select-sm">
+                    <option value="auto">Automático</option>
+                    <option value="udp">UDP</option>
+                    <option value="tcp">TCP</option>
+                </select>
+            </div>
+        </div>
+
+        <div class="bg-light p-2 rounded small mb-3">
+            Prévia da URL: <code id="url-preview">—</code>
+        </div>
+
+        <div class="d-flex flex-wrap gap-2 mb-3">
+            <button type="button" class="btn btn-sm btn-outline-primary" id="btn-test-conn" onclick="runConnectionTest()">
+                <i class="bi bi-plug me-1"></i> Testar conexão
+            </button>
+        </div>
+        <div id="test-results" class="mb-3"></div>
+
+        <!-- Passo 3: Análise e Alertas -->
+        <h6 class="fw-semibold mb-2">3. Análise e alertas</h6>
+        <div class="row g-2 mb-3">
+            <div class="col-md-3">
+                <label class="form-label small">Stream de análise</label>
+                <select id="cam-stream" class="form-select form-select-sm">
+                    <option value="automatico">Automático</option>
+                    <option value="principal">Principal</option>
+                    <option value="secundario">Secundário</option>
+                </select>
+            </div>
+            <div class="col-md-2"><label class="form-label small">FPS análise</label><input type="number" id="cam-fps" class="form-control form-control-sm" value="5" min="1" max="10"></div>
+            <div class="col-md-3">
+                <label class="form-label small">Sensibilidade movimento</label>
+                <select id="cam-mov-sens" class="form-select form-select-sm">
+                    <option value="baixa">Baixa</option>
+                    <option value="media" selected>Média</option>
+                    <option value="alta">Alta</option>
+                </select>
+            </div>
+            <div class="col-md-4">
+                <label class="form-label small">Modo noturno</label>
+                <select id="cam-night-mode" class="form-select form-select-sm">
+                    <option value="automatico">Automático</option>
+                    <option value="forcar_dia">Forçar dia</option>
+                    <option value="forcar_noite">Forçar noite</option>
+                </select>
+            </div>
+            <div class="col-md-12 d-flex flex-wrap gap-3 mt-2">
+                <div class="form-check form-switch"><input class="form-check-input" type="checkbox" id="cam-habilitada" checked><label class="form-check-label small" for="cam-habilitada">Habilitada</label></div>
+                <div class="form-check form-switch"><input class="form-check-input" type="checkbox" id="cam-analisar" checked><label class="form-check-label small" for="cam-analisar">Analisar rostos</label></div>
+                <div class="form-check form-switch"><input class="form-check-input" type="checkbox" id="cam-movimento" checked><label class="form-check-label small" for="cam-movimento">Filtro de movimento</label></div>
+                <div class="form-check form-switch"><input class="form-check-input" type="checkbox" id="cam-alertas" checked><label class="form-check-label small" for="cam-alertas">Alertas ativos</label></div>
+            </div>
+        </div>
+
+        <!-- Passo 4: Zonas de interesse -->
+        <h6 class="fw-semibold mb-2">4. Zonas de interesse (opcional)</h6>
+        <input type="hidden" id="cam-zonas" value='{"zonas": []}'>
+        <div class="mb-2 d-flex gap-2">
+            <button type="button" class="btn btn-sm btn-outline-secondary" onclick="window._wizZones?.newZone()">Nova zona</button>
+            <button type="button" class="btn btn-sm btn-outline-danger" onclick="window._wizZones?.clearAll()">Limpar zonas</button>
+        </div>
+        <canvas id="wizard-zones-canvas" width="480" height="270" class="border rounded w-100" style="max-width: 520px; touch-action: none;"></canvas>
+
+        <hr>
+        <div class="d-flex justify-content-end gap-2">
+            <button type="button" class="btn btn-success" onclick="saveWizardCamera()">
+                <i class="bi bi-check-lg me-1"></i> Salvar e iniciar câmera
+            </button>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts_extra %}
+<script src="/static/js/zones-editor.js"></script>
+<script>
+const DRIVERS = {{ drivers_json|safe }};
+let currentDriverId = "{{ prefill.driver }}";
+let testPassed = false;
+let alternativePath = null;
+
+function selectDriver(id) {
+    currentDriverId = id;
+    const spec = DRIVERS.find((d) => d.id === id) || DRIVERS[0];
+    document.querySelectorAll("[data-driver-btn]").forEach((b) => {
+        b.className = b.dataset.driverBtn === id ? "btn w-100 text-start btn-sm btn-primary" : "btn w-100 text-start btn-sm btn-outline-secondary";
+    });
+    document.getElementById("driver-instructions").textContent = spec.instrucoes || "Preencha os dados de conexão.";
+    document.getElementById("cam-porta-rtsp").value = spec.porta_rtsp_padrao || "";
+    document.getElementById("cam-porta-onvif").value = spec.porta_onvif_padrao || "";
+    document.getElementById("cam-usuario").value = spec.usuario_padrao || "";
+    document.getElementById("lbl-senha").textContent = spec.rotulo_senha || "Senha";
+    document.getElementById("wrap-canal").classList.toggle("d-none", !spec.suporta_canal);
+    const usesCustom = ["rtsp_personalizado", "mjpeg_http", "webcam", "arquivo"].includes(id);
+    document.getElementById("wrap-custom").classList.toggle("d-none", !usesCustom);
+    updatePreview();
+}
+
+function updatePreview() {
+    const spec = DRIVERS.find((d) => d.id === currentDriverId);
+    const host = document.getElementById("cam-host").value.trim();
+    const port = document.getElementById("cam-porta-rtsp").value || (spec?.porta_rtsp_padrao || 554);
+    const user = document.getElementById("cam-usuario").value.trim();
+    const pwd = document.getElementById("cam-senha").value;
+    const path = (spec?.caminhos_principal && spec.caminhos_principal[0]) || document.getElementById("cam-custom").value || "/";
+    if (["webcam", "arquivo", "mjpeg_http"].includes(currentDriverId)) {
+        document.getElementById("url-preview").textContent = document.getElementById("cam-custom").value || currentDriverId;
+        return;
+    }
+    const canal = parseInt(document.getElementById("cam-canal").value, 10) || 1;
+    // Placeholders dos templates (iCSee leva usuário/senha no próprio caminho).
+    const shownPath = path
+        .replaceAll("{canal}", String(canal))
+        .replaceAll("{canal2d}", String(canal).padStart(2, "0"))
+        .replaceAll("{canal_hik_p}", String(canal * 100 + 1))
+        .replaceAll("{usuario}", encodeURIComponent(user))
+        .replaceAll("{senha}", pwd ? "••••" : "");
+    const auth = user ? `${user}:${pwd ? "••••" : ""}@` : "";
+    document.getElementById("url-preview").textContent = `rtsp://${auth}${host}:${port}${shownPath}`;
+}
+
+// ---------- Descoberta automática (ONVIF + varredura RTSP) ----------
+function escHtml(v) {
+    return String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+async function runDiscoveryTask(tipo) {
+    const { tarefa_id } = await window.apiFetch("/api/cameras/descobrir", {
+        method: "POST",
+        body: JSON.stringify({ tipo })
+    });
+    for (;;) {
+        await new Promise((r) => setTimeout(r, 1000));
+        const task = await window.apiFetch(`/api/cameras/descobrir/${tarefa_id}`);
+        if (task.status === "rodando") continue;
+        if (task.status === "erro") throw new Error(task.erro || "Falha na descoberta.");
+        return task.resultados || [];
+    }
+}
+
+let wizDiscovered = [];
+
+async function wizardDiscover() {
+    const btn = document.getElementById("btn-wiz-discover");
+    const st = document.getElementById("wiz-discovery-status");
+    const box = document.getElementById("wiz-discovery-results");
+    btn.disabled = true;
+    box.innerHTML = "";
+    const porIp = new Map();
+    const genericos = ["onvif", "rtsp_personalizado"];
+    const merge = (item) => {
+        const atual = porIp.get(item.ip) || {};
+        const juntado = { ...item, ...atual };
+        // Driver específico (yoosee, icsee...) vence o genérico.
+        if (genericos.includes(juntado.driver_sugerido) && !genericos.includes(item.driver_sugerido)) {
+            juntado.driver_sugerido = item.driver_sugerido;
+        }
+        juntado.porta_rtsp = atual.porta_rtsp || item.porta_rtsp || null;
+        juntado.porta_onvif = atual.porta_onvif || item.porta_onvif || null;
+        juntado.ja_cadastrada = !!(atual.ja_cadastrada || item.ja_cadastrada);
+        porIp.set(item.ip, juntado);
+    };
+    try {
+        st.innerHTML = '<div class="alert alert-info small py-2 mb-0"><span class="spinner-border spinner-border-sm me-2"></span>Procurando por ONVIF...</div>';
+        (await runDiscoveryTask("onvif")).forEach(merge);
+        st.innerHTML = '<div class="alert alert-info small py-2 mb-0"><span class="spinner-border spinner-border-sm me-2"></span>Varrendo a rede (RTSP)... pode levar alguns segundos.</div>';
+        (await runDiscoveryTask("rtsp")).forEach(merge);
+        renderWizardDiscovery([...porIp.values()]);
+    } catch (e) {
+        st.innerHTML = `<div class="alert alert-danger small py-2 mb-0">${escHtml(e.message)}</div>`;
+        if (porIp.size) renderWizardDiscovery([...porIp.values()], true);
+    } finally {
+        btn.disabled = false;
+    }
+}
+
+function renderWizardDiscovery(items, parcial = false) {
+    const st = document.getElementById("wiz-discovery-status");
+    const box = document.getElementById("wiz-discovery-results");
+    items.sort((a, b) => a.ip.localeCompare(b.ip, undefined, { numeric: true }));
+    wizDiscovered = items;
+    if (!parcial) {
+        st.innerHTML = items.length
+            ? `<div class="alert alert-success small py-2 mb-0">${items.length} câmera(s) encontrada(s).</div>`
+            : '<div class="alert alert-warning small py-2 mb-0">Nenhuma câmera encontrada. Confira se ela está na mesma rede (Wi-Fi 2.4 GHz, sem isolamento de clientes) e libere o Python no Firewall do Windows para redes privadas.</div>';
+    }
+    if (!items.length) { box.innerHTML = ""; return; }
+    let rows = "";
+    items.forEach((item, idx) => {
+        const spec = DRIVERS.find((d) => d.id === item.driver_sugerido);
+        const nomeDriver = spec ? spec.nome : item.driver_sugerido;
+        const portas = [item.porta_rtsp ? `RTSP ${item.porta_rtsp}` : "", item.porta_onvif ? `ONVIF ${item.porta_onvif}` : ""].filter(Boolean).join(" · ");
+        const aviso = item.driver_sugerido === "icsee" && item.ip === "192.168.1.10"
+            ? '<div class="text-warning-emphasis small">IP fixo de fábrica da iCSee: prefira o IP dado pelo roteador.</div>'
+            : "";
+        const acao = item.ja_cadastrada
+            ? '<span class="badge text-bg-success">Já cadastrada</span>'
+            : `<button type="button" class="btn btn-sm btn-primary" onclick="useDiscovered(${idx})">Usar</button>`;
+        rows += `<tr>
+            <td><strong>${escHtml(item.ip)}</strong>${aviso}</td>
+            <td>${escHtml(item.fabricante || "—")} ${escHtml(item.modelo || "")}</td>
+            <td><span class="badge text-bg-light border">${escHtml(nomeDriver)}</span></td>
+            <td class="small text-muted">${escHtml(portas)}</td>
+            <td class="text-end">${acao}</td>
+        </tr>`;
+    });
+    box.innerHTML = `<div class="table-responsive border rounded"><table class="table table-sm mb-0 align-middle"><thead><tr><th>IP</th><th>Dispositivo</th><th>Tipo</th><th>Portas</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+
+function useDiscovered(idx) {
+    const item = wizDiscovered[idx];
+    if (!item) return;
+    const driverId = DRIVERS.some((d) => d.id === item.driver_sugerido) ? item.driver_sugerido : "rtsp_personalizado";
+    selectDriver(driverId);
+    document.getElementById("cam-host").value = item.ip;
+    if (item.porta_rtsp) document.getElementById("cam-porta-rtsp").value = item.porta_rtsp;
+    if (item.porta_onvif) document.getElementById("cam-porta-onvif").value = item.porta_onvif;
+    testPassed = false;
+    alternativePath = null;
+    document.getElementById("test-results").innerHTML = "";
+    updatePreview();
+    const senha = document.getElementById("cam-senha");
+    senha.scrollIntoView({ behavior: "smooth", block: "center" });
+    senha.focus();
+}
+
+async function runConnectionTest() {
+    const btn = document.getElementById("btn-test-conn");
+    const box = document.getElementById("test-results");
+    btn.disabled = true;
+    box.innerHTML = '<div class="small text-muted">Testando conexão...</div>';
+    try {
+        const res = await window.apiFetch("/api/cameras/testar", {
+            method: "POST",
+            body: JSON.stringify({
+                driver: currentDriverId,
+                host: document.getElementById("cam-host").value.trim() || null,
+                porta_rtsp: parseInt(document.getElementById("cam-porta-rtsp").value, 10) || null,
+                porta_onvif: parseInt(document.getElementById("cam-porta-onvif").value, 10) || null,
+                usuario: document.getElementById("cam-usuario").value.trim() || null,
+                senha: document.getElementById("cam-senha").value || null,
+                canal: parseInt(document.getElementById("cam-canal").value, 10) || 1,
+                caminho_personalizado: document.getElementById("cam-custom").value.trim() || null,
+                transporte: document.getElementById("cam-transporte").value
+            })
+        });
+        testPassed = !!res.ok;
+        alternativePath = res.caminho_alternativo || null;
+        let html = '<ul class="list-group list-group-flush small mb-2">';
+        for (const st of res.etapas || []) {
+            const icon = st.ok ? '<i class="bi bi-check-circle-fill text-success me-1"></i>' : '<i class="bi bi-x-circle-fill text-danger me-1"></i>';
+            html += `<li class="list-group-item px-0 py-1">${icon}${st.mensagem}</li>`;
+        }
+        html += '</ul>';
+        if (res.ok && res.snapshot_base64 && window._wizZones) {
+            window._wizZones.setImage(res.snapshot_base64);
+            document.getElementById("cam-stream").value = res.stream_recomendado || "automatico";
+        }
+        box.innerHTML = html;
+    } catch (e) {
+        box.innerHTML = `<div class="alert alert-danger small py-1">${e.message}</div>`;
+    } finally {
+        btn.disabled = false;
+    }
+}
+
+async function saveWizardCamera() {
+    if (!testPassed && !confirm("A câmera ainda não foi testada com sucesso. Salvar mesmo assim?")) return;
+    const nome = document.getElementById("cam-nome").value.trim();
+    if (!nome) { alert("Informe o nome da câmera."); return; }
+    try {
+        await window.apiFetch("/api/cameras", {
+            method: "POST",
+            body: JSON.stringify({
+                nome,
+                local: document.getElementById("cam-local").value.trim() || null,
+                driver: currentDriverId,
+                host: document.getElementById("cam-host").value.trim() || null,
+                porta_rtsp: parseInt(document.getElementById("cam-porta-rtsp").value, 10) || null,
+                porta_onvif: parseInt(document.getElementById("cam-porta-onvif").value, 10) || null,
+                usuario: document.getElementById("cam-usuario").value.trim() || null,
+                senha: document.getElementById("cam-senha").value || null,
+                canal: parseInt(document.getElementById("cam-canal").value, 10) || 1,
+                caminho_personalizado: document.getElementById("cam-custom").value.trim() || null,
+                caminho_principal_override: alternativePath,
+                transporte: document.getElementById("cam-transporte").value,
+                stream_analise: document.getElementById("cam-stream").value,
+                habilitada: document.getElementById("cam-habilitada").checked,
+                analisar_rostos: document.getElementById("cam-analisar").checked,
+                analise_fps: parseFloat(document.getElementById("cam-fps").value) || 5,
+                movimento_ativo: document.getElementById("cam-movimento").checked,
+                movimento_sensibilidade: document.getElementById("cam-mov-sens").value,
+                modo_noturno: document.getElementById("cam-night-mode").value,
+                alertas_ativos: document.getElementById("cam-alertas").checked,
+                zonas: document.getElementById("cam-zonas").value
+            })
+        });
+        location.href = "/admin/cameras";
+    } catch (e) {
+        alert(e.message);
+    }
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+    selectDriver(currentDriverId);
+    // selectDriver aplica as portas padrão; as vindas da descoberta (querystring) prevalecem.
+    {% if prefill.porta_rtsp %}document.getElementById("cam-porta-rtsp").value = "{{ prefill.porta_rtsp|int }}";{% endif %}
+    {% if prefill.porta_onvif %}document.getElementById("cam-porta-onvif").value = "{{ prefill.porta_onvif|int }}";{% endif %}
+    updatePreview();
+    ["cam-host", "cam-porta-rtsp", "cam-usuario", "cam-senha", "cam-custom", "cam-canal"].forEach((id) => {
+        document.getElementById(id)?.addEventListener("input", updatePreview);
+    });
+    window._wizZones = window.ZonesEditor("wizard-zones-canvas", "cam-zonas", null);
+});
+</script>
+{% endblock %}

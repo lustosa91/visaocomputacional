@@ -1,0 +1,166 @@
+{% extends "base.html" %}
+{% block title %}Usuários — {{ nome_sistema }}{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h4 class="mb-0"><i class="bi bi-person-badge text-primary me-2"></i>Usuários</h4>
+    <button type="button" class="btn btn-sm btn-primary" data-bs-toggle="modal" data-bs-target="#newUserModal">
+        <i class="bi bi-person-plus me-1"></i> Novo usuário
+    </button>
+</div>
+
+<div id="temp-pwd-alert" class="alert alert-warning d-none" role="alert"></div>
+
+<div class="card shadow-sm border-0">
+    <div class="table-responsive">
+        <table class="table table-sm align-middle mb-0">
+            <thead>
+                <tr><th>Nome</th><th>E-mail</th><th>Papel</th><th>Sessões</th><th>Status</th><th class="text-end">Ações</th></tr>
+            </thead>
+            <tbody>
+                {% for u in users %}
+                <tr>
+                    <td>{{ u.nome }}</td>
+                    <td class="small">{{ u.email }}</td>
+                    <td><span class="badge text-bg-light border">{{ u.papel }}</span></td>
+                    <td class="small">{{ u.sessoes_ativas }}</td>
+                    <td>
+                        <span class="badge {% if u.ativo %}text-bg-success{% else %}text-bg-secondary{% endif %}">{{ 'Ativo' if u.ativo else 'Inativo' }}</span>
+                        {% if u.bloqueado %}<span class="badge text-bg-danger">Bloqueado</span>{% endif %}
+                    </td>
+                    <td class="text-end">
+                        <div class="btn-group btn-group-sm">
+                            {% if u.bloqueado %}
+                            <button type="button" class="btn btn-outline-success" onclick="unlockUser({{ u.id }})">Desbloquear</button>
+                            {% endif %}
+                            <button type="button" class="btn btn-outline-primary" onclick="resetUserPwd({{ u.id }})">Redefinir senha</button>
+                            <button type="button" class="btn btn-outline-secondary" onclick="revokeUserSessions({{ u.id }})">Encerrar sessões</button>
+                            {% if u.id != user.id %}
+                            <button type="button" class="btn btn-outline-danger" onclick="toggleUserActive({{ u.id }}, {{ 'false' if u.ativo else 'true' }})">
+                                {{ 'Desativar' if u.ativo else 'Ativar' }}
+                            </button>
+                            {% endif %}
+                        </div>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Modal Novo Usuário -->
+<div class="modal fade" id="newUserModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h6 class="modal-title">Novo usuário</h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="mb-2"><label class="form-label small">Nome</label><input type="text" id="nu-nome" class="form-control form-control-sm"></div>
+                <div class="mb-2"><label class="form-label small">E-mail</label><input type="email" id="nu-email" class="form-control form-control-sm"></div>
+                <div class="mb-2">
+                    <label class="form-label small">Papel</label>
+                    <select id="nu-papel" class="form-select form-select-sm" onchange="toggleCamAccessBox()">
+                        <option value="visualizador">Visualizador</option>
+                        <option value="admin">Administrador</option>
+                    </select>
+                </div>
+                <div class="form-check mb-2">
+                    <input class="form-check-input" type="checkbox" id="nu-gen-temp" checked onchange="document.getElementById('nu-pwd-wrap').classList.toggle('d-none', this.checked)">
+                    <label class="form-check-label small" for="nu-gen-temp">Gerar senha temporária automática</label>
+                </div>
+                <div class="mb-2 d-none" id="nu-pwd-wrap">
+                    <label class="form-label small">Senha (mín. 10 caracteres)</label>
+                    <input type="password" id="nu-senha" class="form-control form-control-sm">
+                </div>
+                <div class="form-check mb-2">
+                    <input class="form-check-input" type="checkbox" id="nu-trocar" checked>
+                    <label class="form-check-label small" for="nu-trocar">Exigir troca no primeiro login</label>
+                </div>
+                <div id="nu-cams-section">
+                    <div class="form-check mb-2">
+                        <input class="form-check-input" type="checkbox" id="nu-all-cams" checked onchange="document.getElementById('nu-cam-list').classList.toggle('d-none', this.checked)">
+                        <label class="form-check-label small" for="nu-all-cams">Acesso a todas as câmeras</label>
+                    </div>
+                    <div id="nu-cam-list" class="d-none border rounded p-2">
+                        {% for c in cameras %}
+                        <div class="form-check">
+                            <input class="form-check-input nu-cam-cb" type="checkbox" value="{{ c.id }}" id="nuc-{{ c.id }}">
+                            <label class="form-check-label small" for="nuc-{{ c.id }}">{{ c.nome }}</label>
+                        </div>
+                        {% endfor %}
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-sm btn-primary" onclick="submitCreateUser()">Criar usuário</button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts_extra %}
+<script>
+function toggleCamAccessBox() {
+    const isAdmin = document.getElementById("nu-papel").value === "admin";
+    document.getElementById("nu-cams-section").classList.toggle("d-none", isAdmin);
+}
+
+async function submitCreateUser() {
+    const genTemp = document.getElementById("nu-gen-temp").checked;
+    const allCams = document.getElementById("nu-all-cams").checked;
+    const camIds = Array.from(document.querySelectorAll(".nu-cam-cb:checked")).map((cb) => parseInt(cb.value, 10));
+    try {
+        const res = await window.apiFetch("/api/usuarios", {
+            method: "POST",
+            body: JSON.stringify({
+                nome: document.getElementById("nu-nome").value,
+                email: document.getElementById("nu-email").value,
+                papel: document.getElementById("nu-papel").value,
+                gerar_temporaria: genTemp,
+                senha: genTemp ? null : document.getElementById("nu-senha").value,
+                exigir_troca: document.getElementById("nu-trocar").checked,
+                acesso_todas_cameras: allCams,
+                camera_ids: camIds
+            })
+        });
+        bootstrap.Modal.getInstance(document.getElementById("newUserModal")).hide();
+        if (res.senha_temporaria) {
+            const box = document.getElementById("temp-pwd-alert");
+            box.classList.remove("d-none");
+            box.innerHTML = `<strong>Usuário criado!</strong> Senha temporária (exibida uma única vez): <code>${res.senha_temporaria}</code> <button class="btn btn-sm btn-outline-dark py-0 ms-2" onclick="navigator.clipboard.writeText('${res.senha_temporaria}')">Copiar</button>`;
+        } else {
+            location.reload();
+        }
+    } catch (e) { alert(e.message); }
+}
+
+async function resetUserPwd(id) {
+    if (!confirm("Gerar nova senha temporária e encerrar sessões deste usuário?")) return;
+    try {
+        const res = await window.apiFetch(`/api/usuarios/${id}/redefinir-senha`, { method: "POST" });
+        const box = document.getElementById("temp-pwd-alert");
+        box.classList.remove("d-none");
+        box.innerHTML = `<strong>Senha redefinida!</strong> Nova senha temporária: <code>${res.senha_temporaria}</code> <button class="btn btn-sm btn-outline-dark py-0 ms-2" onclick="navigator.clipboard.writeText('${res.senha_temporaria}')">Copiar</button>`;
+    } catch (e) { alert(e.message); }
+}
+
+async function revokeUserSessions(id) {
+    try { await window.apiFetch(`/api/usuarios/${id}/encerrar-sessoes`, { method: "POST" }); location.reload(); }
+    catch (e) { alert(e.message); }
+}
+
+async function unlockUser(id) {
+    try { await window.apiFetch(`/api/usuarios/${id}/desbloquear`, { method: "POST" }); location.reload(); }
+    catch (e) { alert(e.message); }
+}
+
+async function toggleUserActive(id, ativo) {
+    try { await window.apiFetch(`/api/usuarios/${id}`, { method: "PATCH", body: JSON.stringify({ ativo }) }); location.reload(); }
+    catch (e) { alert(e.message); }
+}
+</script>
+{% endblock %}

@@ -1,0 +1,89 @@
+"""Notificações via Telegram Bot API usando httpx (§5.7, §10.2)."""
+
+from __future__ import annotations
+
+import logging
+from pathlib import Path
+
+import httpx
+
+from app.config import Settings
+from app.timeutil import format_br, utc_now
+
+logger = logging.getLogger(__name__)
+
+
+class TelegramNotifier:
+    """Envia fotos de desconhecidos, alertas de câmera offline e mensagens de teste."""
+
+    def __init__(self, settings: Settings) -> None:
+        self.settings = settings
+
+    def _base_url(self) -> str:
+        return f"https://api.telegram.org/bot{self.settings.telegram_bot_token.strip()}"
+
+    def is_configured(self) -> bool:
+        return bool(
+            self.settings.telegram_bot_token.strip()
+            and self.settings.telegram_chat_id.strip()
+        )
+
+    async def send_unknown_event(self, payload: dict) -> bool:
+        if not self.is_configured():
+            return False
+
+        event_id = payload.get("id")
+        modo = payload.get("modo", "dia")
+        cam_nome = payload.get("camera_nome") or payload.get("camera") or "Câmera"
+        data_br = format_br(utc_now(), self.settings.timezone)
+        link = f"{self.settings.public_base_url.rstrip('/')}/eventos/{event_id}"
+        caption = (
+            f"🚨 Pessoa não reconhecida em {cam_nome} ({modo})\n"
+            f"Data/hora: {data_br}\n"
+            f"Detalhes: {link}"
+        )
+
+        snapshot_path = Path(payload.get("snapshot_path", ""))
+        try:
+            async with httpx.AsyncClient(timeout=15.0) as client:
+                if snapshot_path.exists() and snapshot_path.is_file():
+                    with snapshot_path.open("rb") as fh:
+                        resp = await client.post(
+                            f"{self._base_url()}/sendPhoto",
+                            data={
+                                "chat_id": self.settings.telegram_chat_id.strip(),
+                                "caption": caption,
+                            },
+                            files={"photo": (snapshot_path.name, fh, "image/jpeg")},
+                        )
+                else:
+                    resp = await client.post(
+                        f"{self._base_url()}/sendMessage",
+                        json={
+                            "chat_id": self.settings.telegram_chat_id.strip(),
+                            "text": caption,
+                        },
+                    )
+                resp.raise_for_status()
+                return True
+        except Exception as exc:
+            logger.error("Falha ao enviar alerta no Telegram: %s", exc)
+            return False
+
+    async def send_message(self, text: str) -> tuple[bool, str | None]:
+        if not self.is_configured():
+            return False, "Token ou chat_id do Telegram não configurados no .env."
+        try:
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                resp = await client.post(
+                    f"{self._base_url()}/sendMessage",
+                    json={
+                        "chat_id": self.settings.telegram_chat_id.strip(),
+                        "text": text,
+                    },
+                )
+                resp.raise_for_status()
+                return True, None
+        except Exception as exc:
+            logger.error("Erro ao enviar mensagem no Telegram: %s", exc)
+            return False, str(exc)

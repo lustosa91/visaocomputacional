@@ -1,0 +1,112 @@
+{% extends "base.html" %}
+{% block title %}Câmeras — {{ nome_sistema }}{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+    <h4 class="mb-0"><i class="bi bi-camera-reels text-primary me-2"></i>Câmeras</h4>
+    <div class="d-flex flex-wrap gap-2">
+        <a href="/admin/cameras?arquivadas={{ 'false' if mostrar_arquivadas else 'true' }}" class="btn btn-sm btn-outline-secondary">
+            {{ 'Ocultar arquivadas' if mostrar_arquivadas else 'Ver arquivadas' }}
+        </a>
+        <a href="/admin/cameras/descobrir" class="btn btn-sm btn-outline-primary">
+            <i class="bi bi-search me-1"></i> Descobrir na rede
+        </a>
+        <a href="/admin/cameras/nova" class="btn btn-sm btn-primary">
+            <i class="bi bi-plus-lg me-1"></i> Nova câmera
+        </a>
+    </div>
+</div>
+
+{% if not cameras %}
+<div class="alert alert-light border text-center py-4">Nenhuma câmera cadastrada.</div>
+{% else %}
+<div class="list-group shadow-sm" id="cameras-sortable">
+    {% for c in cameras %}
+    <div class="list-group-item d-flex flex-wrap justify-content-between align-items-center gap-2" data-cam-id="{{ c.id }}" draggable="true">
+        <div class="d-flex align-items-center gap-3">
+            <i class="bi bi-grip-vertical text-muted" style="cursor: grab;"></i>
+            <div>
+                <div class="d-flex align-items-center gap-2">
+                    <strong>{{ c.nome }}</strong>
+                    <span class="badge text-bg-light border">{{ c.driver }}</span>
+                    {% if c.arquivada %}
+                    <span class="badge text-bg-secondary">Arquivada</span>
+                    {% else %}
+                    <span class="badge {% if c.status == 'online' %}text-bg-success{% elif c.status == 'erro_credencial' %}text-bg-danger{% else %}text-bg-warning{% endif %}">{{ c.status }}</span>
+                    {% endif %}
+                </div>
+                <div class="small text-muted">{{ c.url_mascarada }} · {{ c.resolucao }}</div>
+                {% if c.ip_sugerido %}
+                <div class="alert alert-warning py-1 px-2 small mt-1 mb-0">
+                    IP alterado detectado: <strong>{{ c.ip_sugerido }}</strong>
+                    <button type="button" class="btn btn-sm btn-warning py-0 ms-2" onclick="updateCamIp({{ c.id }}, '{{ c.ip_sugerido }}')">
+                        Atualizar IP para {{ c.ip_sugerido }}
+                    </button>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+
+        <div class="btn-group btn-group-sm">
+            <a href="/admin/cameras/{{ c.id }}" class="btn btn-outline-primary">Editar</a>
+            {% if not c.arquivada %}
+            <button type="button" class="btn btn-outline-secondary" onclick="restartCam({{ c.id }})">Reiniciar</button>
+            <button type="button" class="btn btn-outline-warning" onclick="archiveCam({{ c.id }})">Arquivar</button>
+            {% else %}
+            <button type="button" class="btn btn-outline-success" onclick="restoreCam({{ c.id }})">Restaurar</button>
+            <button type="button" class="btn btn-outline-danger" onclick="deleteCam({{ c.id }})">Excluir</button>
+            {% endif %}
+        </div>
+    </div>
+    {% endfor %}
+</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts_extra %}
+<script>
+async function restartCam(id) {
+    try { await window.apiFetch(`/api/cameras/${id}/reiniciar`, { method: "POST" }); location.reload(); }
+    catch (e) { alert(e.message); }
+}
+async function archiveCam(id) {
+    if (!confirm("Arquivar esta câmera?")) return;
+    try { await window.apiFetch(`/api/cameras/${id}/arquivar`, { method: "POST" }); location.reload(); }
+    catch (e) { alert(e.message); }
+}
+async function restoreCam(id) {
+    try { await window.apiFetch(`/api/cameras/${id}/restaurar`, { method: "POST" }); location.reload(); }
+    catch (e) { alert(e.message); }
+}
+async function deleteCam(id) {
+    if (!confirm("Excluir permanentemente esta câmera?")) return;
+    try { await window.apiFetch(`/api/cameras/${id}`, { method: "DELETE" }); location.reload(); }
+    catch (e) { alert(e.message); }
+}
+async function updateCamIp(id, newIp) {
+    try {
+        await window.apiFetch(`/api/cameras/${id}`, { method: "PATCH", body: JSON.stringify({ host: newIp }) });
+        location.reload();
+    } catch (e) { alert(e.message); }
+}
+
+// Reordenação por drag-and-drop
+const list = document.getElementById("cameras-sortable");
+if (list) {
+    let dragged = null;
+    list.addEventListener("dragstart", (e) => { dragged = e.target.closest("[data-cam-id]"); });
+    list.addEventListener("dragover", (e) => {
+        e.preventDefault();
+        const target = e.target.closest("[data-cam-id]");
+        if (target && dragged && target !== dragged) {
+            list.insertBefore(dragged, target.nextSibling);
+        }
+    });
+    list.addEventListener("dragend", async () => {
+        const ids = Array.from(list.querySelectorAll("[data-cam-id]")).map((el) => parseInt(el.dataset.camId, 10));
+        try { await window.apiFetch("/api/cameras/ordem", { method: "PUT", body: JSON.stringify({ camera_ids: ids }) }); }
+        catch (_) {}
+    });
+}
+</script>
+{% endblock %}

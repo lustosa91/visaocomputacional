@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+{% block title %}Minha conta — {{ nome_sistema }}{% endblock %}
+
+{% block content %}
+<h4 class="mb-3"><i class="bi bi-person-gear text-primary me-2"></i>Minha conta</h4>
+
+<div class="row g-3 mb-4">
+    <div class="col-12 col-lg-5">
+        <div class="card shadow-sm border-0 mb-3">
+            <div class="card-header bg-white fw-semibold">Dados pessoais</div>
+            <div class="card-body">
+                <form onsubmit="updateProfile(event)">
+                    <div class="mb-2">
+                        <label class="form-label small">E-mail</label>
+                        <input type="text" class="form-control form-control-sm" value="{{ user.email }}" disabled>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label small">Nome</label>
+                        <input type="text" id="acc-nome" class="form-control form-control-sm" value="{{ user.nome }}" required>
+                    </div>
+                    <button type="submit" class="btn btn-sm btn-primary">Salvar nome</button>
+                </form>
+            </div>
+        </div>
+
+        <div class="card shadow-sm border-0">
+            <div class="card-header bg-white fw-semibold">Alterar senha</div>
+            <div class="card-body">
+                <a href="/conta/trocar-senha" class="btn btn-sm btn-outline-primary">
+                    <i class="bi bi-key me-1"></i> Ir para troca de senha
+                </a>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-12 col-lg-7">
+        <div class="card shadow-sm border-0">
+            <div class="card-header bg-white d-flex justify-content-between align-items-center">
+                <span class="fw-semibold">Sessões ativas ({{ sessoes|length }})</span>
+                <button type="button" class="btn btn-sm btn-outline-danger" onclick="revokeOtherSessions()">
+                    Encerrar todas as outras
+                </button>
+            </div>
+            <div class="card-body table-responsive p-0">
+                <table class="table table-sm align-middle mb-0">
+                    <thead>
+                        <tr><th>Dispositivo</th><th>IP</th><th>Último uso</th><th class="text-end">Ação</th></tr>
+                    </thead>
+                    <tbody>
+                        {% for s in sessoes %}
+                        <tr>
+                            <td class="small">
+                                {{ s.dispositivo }}
+                                {% if s.atual %}<span class="badge text-bg-primary ms-1">Esta sessão</span>{% endif %}
+                            </td>
+                            <td class="small text-muted">{{ s.ip }}</td>
+                            <td class="small text-muted">{{ s.ultimo_uso_em|format_br(tz) }}</td>
+                            <td class="text-end">
+                                {% if not s.atual %}
+                                <button type="button" class="btn btn-sm btn-outline-danger py-0" onclick="revokeSession({{ s.id }})">Encerrar</button>
+                                {% endif %}
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts_extra %}
+<script>
+async function updateProfile(e) {
+    e.preventDefault();
+    try {
+        await window.apiFetch("/api/conta", {
+            method: "PATCH",
+            body: JSON.stringify({ nome: document.getElementById("acc-nome").value })
+        });
+        location.reload();
+    } catch (err) { alert(err.message); }
+}
+async function revokeSession(id) {
+    try {
+        await window.apiFetch(`/api/conta/sessoes/${id}`, { method: "DELETE" });
+        location.reload();
+    } catch (err) { alert(err.message); }
+}
+async function revokeOtherSessions() {
+    try {
+        await window.apiFetch("/api/conta/sessoes/encerrar-outras", { method: "POST" });
+        location.reload();
+    } catch (err) { alert(err.message); }
+}
+</script>
+{% endblock %}

@@ -1,0 +1,58 @@
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W"]
+ignore = ["E501"]
+
+[tool.importlinter]
+root_package = "app"
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "Models e DB nao conhecem HTTP, controllers, views nem services"
+type = "forbidden"
+source_modules = ["app.models", "app.db"]
+forbidden_modules = [
+    "fastapi",
+    "starlette",
+    "jinja2",
+    "app.controllers",
+    "app.views",
+    "app.services",
+]
+
+[[tool.importlinter.contracts]]
+name = "Services e dominio nao importam controllers nem views"
+type = "forbidden"
+source_modules = [
+    "app.services",
+    "app.vision",
+    "app.sources",
+    "app.evaluation",
+    "app.cameras",
+    "app.inference",
+    "app.security",
+    "app.alerts",
+]
+forbidden_modules = ["app.controllers", "app.views", "jinja2"]
+
+[[tool.importlinter.contracts]]
+name = "Camadas MVC: controllers > services > models"
+type = "layers"
+layers = ["app.controllers", "app.services", "app.models"]
+
+[[tool.importlinter.contracts]]
+name = "Motor de visao, avaliacao e fontes nao dependem de services web"
+type = "forbidden"
+source_modules = ["app.vision", "app.evaluation", "app.cameras.drivers", "app.cameras.motion", "app.cameras.zones"]
+forbidden_modules = ["app.controllers", "app.views", "fastapi", "starlette"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+asyncio_default_fixture_loop_scope = "function"
+markers = [
+    "slow: integration tests that use real models or video files",
+]

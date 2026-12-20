@@ -1,0 +1,344 @@
+{% extends "base.html" %}
+{% block title %}Cadastro guiado — {{ person.nome }}{% endblock %}
+
+{% block content %}
+<div class="d-flex align-items-center gap-2 mb-2">
+    <a href="/admin/pessoas/{{ person.id }}" class="btn btn-sm btn-outline-secondary" aria-label="Voltar"><i class="bi bi-arrow-left"></i></a>
+    <h5 class="mb-0 text-truncate"><i class="bi bi-person-bounding-box text-primary me-1"></i>Cadastro guiado — {{ person.nome }}</h5>
+</div>
+<p class="small text-muted mb-2">
+    Funciona com o celular (aponte a câmera traseira para a pessoa) ou com a webcam do computador
+    (a pessoa olha para a tela). O sistema pede cada ângulo e captura sozinho; as fotos entram já
+    confirmadas no reconhecimento, sem precisar rotular.
+</p>
+
+<div id="cg-aviso" class="alert alert-warning small d-none" role="alert"></div>
+
+<div id="cg-inicio" class="mb-3">
+    <button type="button" class="btn btn-primary btn-lg w-100" id="cg-iniciar" style="min-height:52px">
+        <i class="bi bi-camera-video me-1"></i>Iniciar câmera
+    </button>
+    <div class="form-text">Se o navegador avisar sobre conexão não privada, veja como instalar o certificado em <a href="/camera-navegador">Câmera do navegador</a>.</div>
+</div>
+
+<div id="cg-sessao" class="d-none">
+    <div id="cg-palco" class="position-relative bg-dark rounded overflow-hidden mx-auto mb-2" style="max-width:720px">
+        <video id="cg-video" class="w-100 d-block" playsinline muted autoplay aria-label="Imagem da câmera"></video>
+        <canvas id="cg-overlay" class="position-absolute top-0 start-0 w-100 h-100" style="pointer-events:none" aria-hidden="true"></canvas>
+        <div id="cg-flash" class="position-absolute top-0 start-0 w-100 h-100 bg-white" style="opacity:0;transition:opacity .25s;pointer-events:none"></div>
+    </div>
+
+    <div class="text-center mb-2" style="max-width:720px;margin:0 auto">
+        <div id="cg-instrucao" class="fs-4 fw-bold lh-sm" aria-live="polite">Preparando…</div>
+        <div id="cg-dica" class="small text-muted mt-1" style="min-height:1.4em" aria-live="polite"></div>
+    </div>
+
+    <div id="cg-progresso" class="d-flex flex-wrap justify-content-center gap-2 mb-2"></div>
+    <div id="cg-miniaturas" class="d-flex flex-wrap justify-content-center gap-1 mb-3"></div>
+
+    <div class="d-flex flex-wrap justify-content-center gap-2 mb-3">
+        <button type="button" class="btn btn-outline-secondary" id="cg-trocar" style="min-height:44px">
+            <i class="bi bi-arrow-repeat me-1"></i>Trocar câmera
+        </button>
+        <button type="button" class="btn btn-outline-secondary" id="cg-pausar" style="min-height:44px">
+            <i class="bi bi-pause-fill me-1"></i><span>Pausar</span>
+        </button>
+        <button type="button" class="btn btn-outline-danger" id="cg-refazer" style="min-height:44px">
+            <i class="bi bi-arrow-counterclockwise me-1"></i>Recomeçar
+        </button>
+    </div>
+</div>
+
+<div id="cg-resultado" class="d-none" style="max-width:720px;margin:0 auto"></div>
+{% endblock %}
+
+{% block scripts_extra %}
+<script>
+(function () {
+    "use strict";
+
+    const PESSOA_ID = {{ person.id|int }};
+    const PESSOA_URL = "/admin/pessoas/{{ person.id|int }}";
+    const PASSOS = [
+        { alvo: "frente",   n: 3, rotulo: "Frente",   texto: "Peça para olhar direto para a câmera" },
+        { alvo: "direita",  n: 2, rotulo: "Direita",  texto: "Peça para virar o rosto um pouco para a DIREITA dela" },
+        { alvo: "esquerda", n: 2, rotulo: "Esquerda", texto: "Peça para virar o rosto um pouco para a ESQUERDA dela" },
+        { alvo: "cima",     n: 2, rotulo: "Cima",     texto: "Peça para levantar um pouco o queixo" },
+        { alvo: "baixo",    n: 2, rotulo: "Baixo",    texto: "Peça para abaixar um pouco o queixo" },
+    ];
+    const INTERVALO_MS = 330;      // ~3 quadros/s, no máximo 1 requisição em voo
+    const ENTRE_CAPTURAS_MS = 600; // variação entre capturas do mesmo ângulo
+    const LARGURA_ANALISE = 640;
+
+    const $ = (id) => document.getElementById(id);
+    const video = $("cg-video");
+    const overlay = $("cg-overlay");
+    const ctx = overlay.getContext("2d");
+    const canvasCheio = document.createElement("canvas");
+    const canvasAnalise = document.createElement("canvas");
+
+    let stream = null;
+    let facing = "environment";
+    let espelhado = false;
+    let rodando = false;
+    let cicloId = 0;
+    let passoIdx = 0;
+    let capturas = [];      // { alvo, blob, url }
+    let pitchFrente = [];
+    let ultimaCaptura = 0;
+    let primeiraResposta = false;
+    let wakeLock = null;
+
+    function aviso(msg) {
+        const el = $("cg-aviso");
+        el.textContent = msg || "";
+        el.classList.toggle("d-none", !msg);
+    }
+
+    function esc(v) {
+        return String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    }
+
+    function contagem(alvo) {
+        return capturas.filter((c) => c.alvo === alvo).length;
+    }
+
+    function renderProgresso() {
+        $("cg-progresso").innerHTML = PASSOS.map((p, i) => {
+            const feitos = contagem(p.alvo);
+            const cls = feitos >= p.n ? "text-bg-success" : i === passoIdx ? "text-bg-primary" : "text-bg-light border";
+            return `<span class="badge ${cls} fs-6 fw-normal">${p.rotulo} ${feitos}/${p.n}</span>`;
+        }).join("");
+        $("cg-miniaturas").innerHTML = capturas.map((c) =>
+            `<img src="${c.url}" alt="Captura ${esc(c.alvo)}" class="rounded border" style="width:44px;height:44px;object-fit:cover">`
+        ).join("");
+        const p = PASSOS[passoIdx];
+        if (p && primeiraResposta) $("cg-instrucao").textContent = p.texto;
+    }
+
+    function limparOverlay() {
+        ctx.clearRect(0, 0, overlay.width, overlay.height);
+    }
+
+    function desenhar(r) {
+        overlay.width = video.videoWidth || overlay.width;
+        overlay.height = video.videoHeight || overlay.height;
+        limparOverlay();
+        const W = overlay.width, H = overlay.height;
+        ctx.lineWidth = Math.max(3, W / 160);
+        if (!r || !r.bbox) {
+            // moldura-guia no centro quando não há rosto
+            ctx.setLineDash([12, 10]);
+            ctx.strokeStyle = "rgba(255,255,255,.8)";
+            ctx.beginPath();
+            ctx.ellipse(W / 2, H / 2, W * 0.16, H * 0.32, 0, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            return;
+        }
+        let [x1, y1, x2, y2] = r.bbox;
+        if (espelhado) [x1, x2] = [1 - x2, 1 - x1];
+        const cx = ((x1 + x2) / 2) * W, cy = ((y1 + y2) / 2) * H;
+        const rx = ((x2 - x1) / 2) * W * 1.15, ry = ((y2 - y1) / 2) * H * 1.2;
+        ctx.strokeStyle = r.capturavel ? "#22c55e" : "#facc15";
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+        ctx.stroke();
+    }
+
+    function blobDe(canvas, qualidade) {
+        return new Promise((ok) => canvas.toBlob(ok, "image/jpeg", qualidade));
+    }
+
+    async function lerQuadros() {
+        const vw = video.videoWidth, vh = video.videoHeight;
+        if (!vw || !vh) return null;
+        canvasCheio.width = vw;
+        canvasCheio.height = vh;
+        canvasCheio.getContext("2d").drawImage(video, 0, 0, vw, vh);
+        const escala = Math.min(1, LARGURA_ANALISE / vw);
+        canvasAnalise.width = Math.round(vw * escala);
+        canvasAnalise.height = Math.round(vh * escala);
+        canvasAnalise.getContext("2d").drawImage(canvasCheio, 0, 0, canvasAnalise.width, canvasAnalise.height);
+        const [cheio, analise] = await Promise.all([blobDe(canvasCheio, 0.9), blobDe(canvasAnalise, 0.8)]);
+        return cheio && analise ? { cheio, analise } : null;
+    }
+
+    function sinalizarCaptura() {
+        try { navigator.vibrate?.(60); } catch (_) {}
+        const f = $("cg-flash");
+        f.style.opacity = "0.6";
+        setTimeout(() => { f.style.opacity = "0"; }, 120);
+    }
+
+    async function tick() {
+        const passo = PASSOS[passoIdx];
+        if (!passo) return;
+        const quadros = await lerQuadros();
+        if (!quadros) return;
+
+        const media = pitchFrente.length ? pitchFrente.reduce((a, b) => a + b, 0) / pitchFrente.length : null;
+        let url = `/api/cadastro-guiado/analisar?alvo=${passo.alvo}`;
+        if (media !== null) url += `&ref_pitch=${media.toFixed(3)}`;
+        const r = await window.apiFetch(url, {
+            method: "POST",
+            body: quadros.analise,
+            headers: { "Content-Type": "image/jpeg" },
+        });
+        if (!rodando || PASSOS[passoIdx] !== passo) return; // pausado/avançou durante a requisição
+        if (!primeiraResposta) { primeiraResposta = true; renderProgresso(); }
+        desenhar(r);
+        $("cg-dica").textContent = r.capturavel ? "✓ Ótimo, segure assim…" : (r.dica || "");
+
+        const agora = performance.now();
+        if (r.capturavel && agora - ultimaCaptura >= ENTRE_CAPTURAS_MS) {
+            ultimaCaptura = agora;
+            capturas.push({ alvo: passo.alvo, blob: quadros.cheio, url: URL.createObjectURL(quadros.cheio) });
+            if (passo.alvo === "frente" && typeof r.pitch_ratio === "number") pitchFrente.push(r.pitch_ratio);
+            sinalizarCaptura();
+            if (contagem(passo.alvo) >= passo.n) {
+                passoIdx += 1;
+                ultimaCaptura = agora + 400; // pausa curta para a pessoa ouvir o novo pedido
+            }
+            renderProgresso();
+            if (passoIdx >= PASSOS.length) await concluir();
+        }
+    }
+
+    async function ciclo(id) {
+        while (rodando && id === cicloId) {
+            const t0 = performance.now();
+            try {
+                await tick();
+                aviso("");
+            } catch (e) {
+                aviso(e.message || "Falha ao analisar o quadro.");
+                await new Promise((ok) => setTimeout(ok, 1200));
+            }
+            const dt = performance.now() - t0;
+            await new Promise((ok) => setTimeout(ok, Math.max(0, INTERVALO_MS - dt)));
+        }
+    }
+
+    function iniciarCiclo() {
+        rodando = true;
+        cicloId += 1;
+        ciclo(cicloId);
+        $("cg-pausar").querySelector("span").textContent = "Pausar";
+    }
+
+    function pararCiclo() {
+        rodando = false;
+        cicloId += 1;
+        $("cg-pausar").querySelector("span").textContent = "Continuar";
+    }
+
+    function pararCamera() {
+        if (stream) stream.getTracks().forEach((t) => t.stop());
+        stream = null;
+        video.srcObject = null;
+        try { wakeLock?.release(); } catch (_) {}
+        wakeLock = null;
+    }
+
+    async function abrirCamera() {
+        pararCamera();
+        if (!navigator.mediaDevices?.getUserMedia) {
+            throw new Error("Este navegador não libera a câmera. Abra o sistema por https:// (veja Câmera do navegador).");
+        }
+        stream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: { ideal: facing }, width: { ideal: 1280 }, height: { ideal: 720 } },
+            audio: false,
+        });
+        video.srcObject = stream;
+        await video.play();
+        // Webcam/câmera frontal: prévia espelhada (como espelho). Os quadros enviados nunca são espelhados.
+        const fm = stream.getVideoTracks()[0]?.getSettings?.().facingMode;
+        espelhado = fm !== "environment";
+        const t = espelhado ? "scaleX(-1)" : "";
+        video.style.transform = t;
+        try { wakeLock = await navigator.wakeLock?.request("screen"); } catch (_) {}
+    }
+
+    function recomecar() {
+        capturas.forEach((c) => URL.revokeObjectURL(c.url));
+        capturas = [];
+        pitchFrente = [];
+        passoIdx = 0;
+        ultimaCaptura = 0;
+        $("cg-dica").textContent = "";
+        $("cg-resultado").classList.add("d-none");
+        renderProgresso();
+    }
+
+    async function comecar() {
+        aviso("");
+        try {
+            await abrirCamera();
+        } catch (e) {
+            aviso(e.name === "NotAllowedError"
+                ? "Permissão da câmera negada. Libere a câmera para este site nas configurações do navegador."
+                : (e.message || "Não foi possível abrir a câmera."));
+            return;
+        }
+        $("cg-inicio").classList.add("d-none");
+        $("cg-sessao").classList.remove("d-none");
+        if (!primeiraResposta) $("cg-instrucao").textContent = "Preparando reconhecimento… (a primeira vez pode levar alguns segundos)";
+        renderProgresso();
+        iniciarCiclo();
+    }
+
+    async function concluir() {
+        pararCiclo();
+        pararCamera();
+        limparOverlay();
+        $("cg-sessao").classList.add("d-none");
+        const box = $("cg-resultado");
+        box.classList.remove("d-none");
+        box.innerHTML = `<div class="alert alert-info"><span class="spinner-border spinner-border-sm me-2"></span>Enviando ${capturas.length} fotos e conferindo…</div>`;
+
+        const fd = new FormData();
+        fd.append("pessoa_id", String(PESSOA_ID));
+        capturas.forEach((c, i) => {
+            fd.append("arquivos", c.blob, `captura_${i}.jpg`);
+            fd.append("angulos", c.alvo);
+        });
+        try {
+            const r = await window.apiFetch("/api/cadastro-guiado/concluir", { method: "POST", body: fd });
+            const descartes = (r.descartadas || []).map((d) =>
+                `<li>Foto ${d.indice + 1} (${esc(d.angulo)}): ${esc(d.motivo)}</li>`).join("");
+            const lista = descartes ? `<div class="small mt-2">Descartadas:</div><ul class="small mb-0">${descartes}</ul>` : "";
+            if (r.ok) {
+                box.innerHTML = `<div class="alert alert-success">
+                    <div class="fw-semibold"><i class="bi bi-check-circle-fill me-1"></i>${r.aceitas} rostos cadastrados para {{ person.nome|e }}.</div>
+                    <div class="small">Já valem para o reconhecimento das câmeras.</div>${lista}</div>
+                    <div class="d-flex flex-wrap gap-2">
+                        <a href="/camera-navegador" class="btn btn-success"><i class="bi bi-person-check me-1"></i>Testar ao vivo</a>
+                        <a href="${PESSOA_URL}" class="btn btn-primary">Ver pessoa</a>
+                        <button type="button" class="btn btn-outline-secondary" id="cg-de-novo">Capturar mais ângulos</button>
+                    </div>`;
+            } else {
+                box.innerHTML = `<div class="alert alert-warning">
+                    <div class="fw-semibold">Poucas fotos válidas (mínimo ${r.minimo}). Nada foi gravado.</div>${lista}</div>
+                    <button type="button" class="btn btn-primary" id="cg-de-novo">Refazer</button>`;
+            }
+        } catch (e) {
+            box.innerHTML = `<div class="alert alert-danger">${esc(e.message)}</div>
+                <button type="button" class="btn btn-primary" id="cg-de-novo">Tentar de novo</button>`;
+        }
+        $("cg-de-novo")?.addEventListener("click", () => { recomecar(); comecar(); });
+    }
+
+    $("cg-iniciar").addEventListener("click", comecar);
+    $("cg-trocar").addEventListener("click", async () => {
+        facing = facing === "environment" ? "user" : "environment";
+        try { await abrirCamera(); } catch (e) { aviso(e.message); }
+    });
+    $("cg-pausar").addEventListener("click", () => (rodando ? pararCiclo() : iniciarCiclo()));
+    $("cg-refazer").addEventListener("click", () => { recomecar(); if (!rodando) iniciarCiclo(); });
+    document.addEventListener("visibilitychange", () => { if (document.hidden && rodando) pararCiclo(); });
+    window.addEventListener("pagehide", pararCamera);
+    renderProgresso();
+})();
+</script>
+{% endblock %}

@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% block title %}Sistema — {{ nome_sistema }}{% endblock %}
+
+{% block content %}
+<h4 class="mb-3"><i class="bi bi-cpu text-primary me-2"></i>Sistema, logs e backups</h4>
+
+{% if status_info.bootstrap_password_presente %}
+<div class="alert alert-warning small">
+    <strong>Atenção:</strong> <code>BOOTSTRAP_CAMERA_PASSWORD</code> ainda está preenchida no <code>.env</code>. Apague-a após a configuração inicial.
+</div>
+{% endif %}
+
+<div class="row g-3 mb-4">
+    <div class="col-12 col-lg-6">
+        <div class="card shadow-sm border-0 h-100">
+            <div class="card-header bg-white fw-semibold">Status do ambiente</div>
+            <div class="card-body small">
+                <dl class="row mb-2">
+                    <dt class="col-5 text-muted">Versão do sistema</dt><dd class="col-7">{{ status_info.versao_sistema }}</dd>
+                    <dt class="col-5 text-muted">Python / OpenCV</dt><dd class="col-7">{{ status_info.python }} · {{ status_info.opencv }}</dd>
+                    <dt class="col-5 text-muted">ONNX / InsightFace</dt><dd class="col-7">{{ status_info.onnxruntime }} · {{ status_info.insightface }}</dd>
+                    <dt class="col-5 text-muted">Provedor ONNX</dt><dd class="col-7">{{ status_info.provider_onnx }}</dd>
+                    <dt class="col-5 text-muted">CPU / RAM proc.</dt><dd class="col-7">{{ status_info.cpu_pct }}% · {{ status_info.ram_proc_mb }} MB</dd>
+                    {% if status_info.gpu %}
+                    <dt class="col-5 text-muted">GPU</dt><dd class="col-7">{{ status_info.gpu.nome }} ({{ status_info.gpu.uso_pct }}%, {{ status_info.gpu.mem_usada_mb }}/{{ status_info.gpu.mem_total_mb }} MB)</dd>
+                    {% endif %}
+                </dl>
+                <div class="d-flex flex-wrap gap-2">
+                    <button type="button" class="btn btn-sm btn-outline-primary" onclick="recalcNight()">Recalcular embeddings noturnos</button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" onclick="restartAllCams()">Reiniciar todas as câmeras</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-12 col-lg-6">
+        <div class="card shadow-sm border-0 h-100">
+            <div class="card-header bg-white d-flex justify-content-between align-items-center">
+                <span class="fw-semibold">Backups</span>
+                <button type="button" class="btn btn-sm btn-primary" onclick="createBackupNow()">Fazer backup agora</button>
+            </div>
+            <div class="card-body">
+                <div class="alert alert-info py-2 small">
+                    Guarde também uma cópia de <code>secrets\app.key</code>; sem ele, as senhas das câmeras precisarão ser digitadas de novo após uma restauração.
+                </div>
+                <ul class="list-group list-group-flush small">
+                    {% for b in backups %}
+                    <li class="list-group-item d-flex justify-content-between align-items-center px-0">
+                        <span>{{ b.nome }} ({{ b.tamanho_mb }} MB)</span>
+                        <a href="/api/sistema/backups/{{ b.nome }}" class="btn btn-sm btn-outline-secondary py-0">Baixar</a>
+                    </li>
+                    {% endfor %}
+                </ul>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="card shadow-sm border-0">
+    <div class="card-header bg-white d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <span class="fw-semibold">Logs (app.log)</span>
+        <form method="get" action="/admin/sistema" class="d-flex gap-2">
+            <select name="nivel" class="form-select form-select-sm" style="width: auto;">
+                <option value="">Todos níveis</option>
+                <option value="INFO" {% if log_filters.nivel == 'INFO' %}selected{% endif %}>INFO</option>
+                <option value="WARNING" {% if log_filters.nivel == 'WARNING' %}selected{% endif %}>WARNING</option>
+                <option value="ERROR" {% if log_filters.nivel == 'ERROR' %}selected{% endif %}>ERROR</option>
+            </select>
+            <input type="text" name="texto" class="form-control form-control-sm" value="{{ log_filters.texto }}" placeholder="Filtrar texto...">
+            <button type="submit" class="btn btn-sm btn-outline-primary">Filtrar</button>
+        </form>
+    </div>
+    <div class="card-body bg-dark text-light p-2" style="max-height: 360px; overflow: auto;">
+        <pre class="mb-0 small">{% for ln in logs %}{{ ln }}
+{% endfor %}</pre>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts_extra %}
+<script>
+async function createBackupNow() {
+    try { await window.apiFetch("/api/sistema/backups", { method: "POST" }); location.reload(); }
+    catch (e) { alert(e.message); }
+}
+async function recalcNight() {
+    try { await window.apiFetch("/api/sistema/recalcular-embeddings-noturnos", { method: "POST" }); alert("Recálculo iniciado."); }
+    catch (e) { alert(e.message); }
+}
+async function restartAllCams() {
+    try { await window.apiFetch("/api/sistema/reiniciar-cameras", { method: "POST" }); alert("Câmeras reiniciadas."); }
+    catch (e) { alert(e.message); }
+}
+</script>
+{% endblock %}
