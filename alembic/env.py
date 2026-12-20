@@ -4,16 +4,19 @@ from __future__ import annotations
 
 from logging.config import fileConfig
 
-from alembic import context
 from sqlalchemy import engine_from_config, pool
 from sqlmodel import SQLModel
 
 import app.db.models  # noqa: F401
+from alembic import context
 from app.config import get_settings
 
 config = context.config
 
-if config.config_file_name is not None:
+# Só configura logging pelo alembic.ini quando rodado pela CLI do alembic. Dentro do app
+# (run_migrations no startup), fileConfig trocaria os handlers do root e desativaria os loggers
+# já criados: o arquivo de log do sistema ficava vazio.
+if config.config_file_name is not None and config.attributes.get("configurar_logging", True):
     fileConfig(config.config_file_name)
 
 target_metadata = SQLModel.metadata

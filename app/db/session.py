@@ -85,4 +85,5 @@ def run_migrations(settings: Settings | None = None) -> None:
     alembic_cfg.set_main_option("script_location", str(root_dir / "alembic"))
     alembic_cfg.set_main_option("sqlalchemy.url", cfg.sqlalchemy_database_url)
     alembic_cfg.attributes["settings"] = cfg
+    alembic_cfg.attributes["configurar_logging"] = False  # não derrubar o log do app
     command.upgrade(alembic_cfg, "head")

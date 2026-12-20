@@ -55,3 +55,24 @@ def test_tela_de_logs_le_os_arquivos_diarios(tmp_path):
     assert [ln.rsplit("| ", 1)[-1] for ln in linhas] == ["ontem", "hoje aviso", "hoje info"]
     assert read_system_logs(settings, nivel="WARNING") == ["2026-12-20 | WARNING  | x | hoje aviso"]
     assert [p.name for p in arquivos_de_log(settings.logs_dir)] == ["app-2026-12-19.log", "app-2026-12-20.log"]
+
+
+def test_migracoes_nao_derrubam_o_log_do_app(tmp_path):
+    """alembic/env.py chamava fileConfig e apagava o handler de arquivo e os loggers do app."""
+    from app.db.session import run_migrations
+    from app.logging_config import setup_logging
+
+    settings = Settings(data_dir=tmp_path, secret_key="chave-de-teste-muito-longa-e-segura-123456")
+    app_logger = logging.getLogger("app.teste_migracao")  # criado antes, como os módulos do app
+    try:
+        setup_logging(settings.logs_dir, "INFO")
+        run_migrations(settings)
+        app_logger.warning("depois das migracoes")
+        arquivos = arquivos_de_log(settings.logs_dir)
+        assert arquivos, "nenhum arquivo de log criado"
+        assert "depois das migracoes" in arquivos[-1].read_text(encoding="utf-8")
+    finally:
+        for h in list(logging.getLogger().handlers):
+            if isinstance(h, DailyFileHandler):
+                logging.getLogger().removeHandler(h)
+                h.close()
