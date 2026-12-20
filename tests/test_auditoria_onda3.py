@@ -265,3 +265,16 @@ def test_u02_a11y_labels_css_pagination_and_feedback(app_client):
 
     audit_tpl = Path("app/views/templates/admin/audit.html").read_text(encoding="utf-8")
     assert "Paginação de auditoria" in audit_tpl
+
+
+def test_b08_hardening_defaults_and_gitignore():
+    from pathlib import Path
+
+    from app.config import Settings
+
+    s = Settings(_env_file=None)
+    assert "rick2" not in s.local_photo_roots or Path.home().name == "rick2"
+    assert s.local_photo_roots == str(Path.home() / "Pictures")
+
+    gi = Path(".gitignore").read_text(encoding="utf-8")
+    assert "*.pem" in gi and "*.key" in gi and "*.db" in gi

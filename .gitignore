@@ -21,6 +21,9 @@ __pycache__/
 *.sqlite3
 *.sqlite3-shm
 *.sqlite3-wal
+*.db
+*.pem
+*.key
 
 # Real family photos (never commit)
 Fotos/

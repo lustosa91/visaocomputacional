@@ -21,6 +21,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import ipaddress
+import os
 import socket
 import sys
 from pathlib import Path
@@ -126,6 +127,8 @@ def gerar(destino: Path, ips: list[str], nomes: list[str], dias: int) -> tuple[P
             serialization.NoEncryption(),
         )
     )
+    if os.name != "nt":
+        os.chmod(key_path, 0o600)
     ca_path.write_bytes(ca_cert.public_bytes(serialization.Encoding.PEM))
     return cert_path, key_path, ca_path
 

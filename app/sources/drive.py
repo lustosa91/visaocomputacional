@@ -131,7 +131,14 @@ class DrivePhotoSource:
             str(self.sa_path),
             scopes=DRIVE_SCOPE,
         )
-        self._service = build("drive", "v3", credentials=creds, cache_discovery=False)
+        try:
+            import httplib2
+            from google_auth_httplib2 import AuthorizedHttp
+
+            authed_http = AuthorizedHttp(creds, http=httplib2.Http(timeout=30))
+            self._service = build("drive", "v3", http=authed_http, cache_discovery=False)
+        except ImportError:
+            self._service = build("drive", "v3", credentials=creds, cache_discovery=False)
         return self._service
 
     def validate_folder(self) -> dict[str, Any]:

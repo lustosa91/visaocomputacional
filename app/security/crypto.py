@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 from cryptography.fernet import Fernet, InvalidToken
@@ -19,6 +20,8 @@ def get_or_create_app_key(secrets_dir: Path) -> bytes:
         return key_path.read_bytes().strip()
     key = Fernet.generate_key()
     key_path.write_bytes(key)
+    if os.name != "nt":
+        os.chmod(key_path, 0o600)
     return key
 
 

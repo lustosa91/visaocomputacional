@@ -109,7 +109,7 @@ class Settings(BaseSettings):
     dbscan_eps: float = 0.45
 
     # Pasta local e upload
-    local_photo_roots: str = Field(default=r"C:\Users\rick2\Pictures")
+    local_photo_roots: str = Field(default_factory=lambda: str(Path.home() / "Pictures"))
     local_scan_minutes: int = 10
     upload_max_mb: int = 20
     upload_max_files: int = 100
