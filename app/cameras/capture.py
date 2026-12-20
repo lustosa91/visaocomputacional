@@ -173,6 +173,8 @@ class CameraCaptureThread(threading.Thread):
     def _set_status(self, new_status: str) -> None:
         changed = False
         with self._lock:
+            if new_status in ("offline", "erro_credencial"):
+                self._fps_capture = 0.0
             if self._status != new_status:
                 self._status = new_status
                 changed = True
@@ -198,7 +200,7 @@ class CameraCaptureThread(threading.Thread):
             drv = get_driver(cam.driver)
             if cam.driver == "onvif" and (not cfg.urls_resolvidas or self._consecutive_failures >= 3):
                 try:
-                    urls = asyncio.run(drv.resolver(cfg))
+                    urls = asyncio.run(asyncio.wait_for(drv.resolver(cfg), timeout=15.0))
                     cam.urls_resolvidas = json.dumps(
                         {
                             "principal": strip_rtsp_credentials(urls.principal),
@@ -268,6 +270,9 @@ class CameraCaptureThread(threading.Thread):
             self._last_live_generated_mono = now_mono
 
     def _check_offline_timers(self, now_mono: float) -> None:
+        with self._lock:
+            if self._status == "erro_credencial":
+                return
         elapsed = now_mono - self._last_frame_ok_mono
         if elapsed > 120.0:
             self._set_status("offline")
@@ -329,6 +334,8 @@ class CameraCaptureThread(threading.Thread):
                     if not cap.isOpened():
                         cap.release()
                         cap = None
+                        with self._lock:
+                            self._fps_capture = 0.0
                         self._consecutive_failures += 1
                         if self._stop_event.wait(backoff):
                             break
@@ -347,6 +354,8 @@ class CameraCaptureThread(threading.Thread):
                 if not ok or frame is None:
                     cap.release()
                     cap = None
+                    with self._lock:
+                        self._fps_capture = 0.0
                     self._consecutive_failures += 1
                     self._check_offline_timers(now_mono)
                     if self._stop_event.wait(backoff):

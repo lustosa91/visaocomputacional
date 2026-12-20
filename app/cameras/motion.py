@@ -56,7 +56,12 @@ class MotionDetector:
             small = bgr
             target_w, target_h = w, h
 
-        gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
+        if small.ndim == 2:
+            gray = small
+        elif small.ndim == 3 and small.shape[2] == 4:
+            gray = cv2.cvtColor(small, cv2.COLOR_BGRA2GRAY)
+        else:
+            gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
         blurred = cv2.GaussianBlur(gray, (5, 5), 0)
 
         if self._bg is None or self._bg.shape != blurred.shape:

@@ -39,6 +39,10 @@ def encode_jpeg(bgr: np.ndarray, quality: int = 85) -> bytes:
 
 def compute_color_diff(bgr: np.ndarray) -> float:
     """Calcula d = mean(|B - G|) + mean(|G - R|) reduzindo para 160 px de largura (§5.9)."""
+    if bgr.ndim == 2:
+        return 0.0
+    if bgr.ndim == 3 and bgr.shape[2] == 4:
+        bgr = bgr[:, :, :3]
     h, w = bgr.shape[:2]
     if w > 160 and w > 0:
         new_h = max(1, int(round(h * (160.0 / w))))
@@ -51,7 +55,12 @@ def compute_color_diff(bgr: np.ndarray) -> float:
 
 def apply_night_clahe(bgr: np.ndarray, use_clahe: bool = True) -> np.ndarray:
     """Converte imagem para cinza, aplica CLAHE (se ativo) e replica para 3 canais BGR."""
-    gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
+    if bgr.ndim == 2:
+        gray = bgr.copy()
+    elif bgr.ndim == 3 and bgr.shape[2] == 4:
+        gray = cv2.cvtColor(bgr, cv2.COLOR_BGRA2GRAY)
+    else:
+        gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
     if use_clahe:
         clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
         gray = clahe.apply(gray)

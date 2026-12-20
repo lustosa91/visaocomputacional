@@ -113,3 +113,46 @@ def test_b06_timezones_backups_chart_and_telegram(app_client, monkeypatch):
     )
     assert ok is True
     assert "20/12/2026 12:00" in captured_text[0]
+
+
+def test_v02_gray_bgra_frames_cred_status_and_worker_prune(app_client):
+    import time
+
+    import numpy as np
+
+    from app.cameras.capture import CameraCaptureThread
+    from app.cameras.motion import MotionDetector
+    from app.imageio import apply_night_clahe, compute_color_diff
+    from app.inference.worker import InferenceWorker
+    from app.models.entities import Camera
+
+    _, settings, engine = app_client
+
+    # Frames 1 canal (GRAY) e 4 canais (BGRA) não quebram compute_color_diff / CLAHE / MotionDetector
+    gray = np.full((64, 64), 120, dtype=np.uint8)
+    bgra = np.full((64, 64, 4), 120, dtype=np.uint8)
+    assert compute_color_diff(gray) == 0.0
+    assert compute_color_diff(bgra) == 0.0
+    assert apply_night_clahe(gray).shape == (64, 64, 3)
+    assert apply_night_clahe(bgra).shape == (64, 64, 3)
+
+    md = MotionDetector()
+    md.update(gray, "noite", 1.0)
+    md.update(bgra, "dia", 2.0)
+
+    # erro_credencial não é sobrescrito por offline/reconectando e zera fps_capture
+    cam = Camera(id=99, uuid="cam-v02", nome="V02", driver="yoosee", habilitada=True)
+    thr = CameraCaptureThread(cam=cam, settings=settings, engine=engine)
+    thr._fps_capture = 12.5
+    thr._set_status("erro_credencial")
+    assert thr._fps_capture == 0.0
+    thr._last_frame_ok_mono = time.monotonic() - 200.0
+    thr._check_offline_timers(time.monotonic())
+    assert thr._status == "erro_credencial"
+
+    # Worker poda câmeras removidas
+    worker = InferenceWorker(settings=settings, engine=engine, get_captures=lambda: {})
+    worker._actual_fps[77] = 5.0
+    worker._last_mode[77] = "dia"
+    worker._prune_stale_cameras({1})
+    assert 77 not in worker._actual_fps and 77 not in worker._last_mode

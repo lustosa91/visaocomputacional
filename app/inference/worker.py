@@ -70,6 +70,18 @@ class InferenceWorker(threading.Thread):
     def get_camera_fps(self, camera_id: int) -> float:
         return round(self._actual_fps.get(camera_id, 0.0), 1)
 
+    def _prune_stale_cameras(self, active_ids: set[int]) -> None:
+        for store in (
+            self._trackers,
+            self._last_mode,
+            self._last_analysis_at,
+            self._last_frame_ts,
+            self._actual_fps,
+            self._falhas_por_camera,
+        ):
+            for cid in [k for k in store if k not in active_ids]:
+                del store[cid]
+
     def _get_tracker(self, camera_id: int, dyn_cfg: dict[str, Any]) -> FaceTracker:
         tr = self._trackers.get(camera_id)
         if tr is None:
@@ -272,6 +284,7 @@ class InferenceWorker(threading.Thread):
 
             captures = self._get_captures()
             if not captures:
+                self._prune_stale_cameras(set())
                 self._stop_event.wait(0.1)
                 continue
 
@@ -378,8 +391,9 @@ class InferenceWorker(threading.Thread):
 
             if (now_mono - fps_win_start) >= 5.0:
                 elapsed = now_mono - fps_win_start
-                for cid, cnt in fps_counters.items():
-                    self._actual_fps[cid] = cnt / elapsed
+                self._prune_stale_cameras(set(captures.keys()))
+                for cid in captures:
+                    self._actual_fps[cid] = fps_counters.get(cid, 0) / elapsed
                 fps_counters.clear()
                 fps_win_start = now_mono
 
