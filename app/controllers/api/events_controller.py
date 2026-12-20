@@ -19,7 +19,9 @@ from app.security.deps import (
     require_user,
     safe_resolve_under_data_dir,
 )
+from app.services.config_service import get_effective_config
 from app.services.events_service import (
+    find_similar_events,
     get_event_detail,
     list_events,
     review_event,
@@ -88,6 +90,19 @@ def api_get_event(
 ) -> dict:
     allowed = cameras_permitidas(user, session)
     return get_event_detail(session, evento_id, allowed_camera_ids=allowed)
+
+
+@router.get("/{evento_id}/semelhantes")
+def api_similar_events(
+    evento_id: int,
+    request: Request,
+    _: Usuario = Depends(require_admin),
+    session: Session = Depends(get_session),
+) -> dict:
+    """Eventos não revisados com rosto parecido com o deste evento (para vincular em lote)."""
+    cfg = get_effective_config(session, request.app.state.settings)
+    limiar = min(float(cfg["recognition_threshold"]), float(cfg["recognition_threshold_night"]))
+    return find_similar_events(session, evento_id, limiar=limiar)
 
 
 @router.get("/{evento_id}/snapshot")

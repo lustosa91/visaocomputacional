@@ -166,6 +166,27 @@ def _apagar_arquivo(caminho: Path) -> None:
         logger.warning("Não foi possível apagar %s: %s", caminho.name, exc)
 
 
+def person_deletion_impact(session: Session, pessoa_id: int) -> dict:
+    """O que a exclusão da pessoa vai apagar (para avisar antes de confirmar)."""
+    person = session.get(Pessoa, pessoa_id)
+    if person is None:
+        raise HTTPException(status_code=404, detail="Pessoa não encontrada.")
+    rostos = session.exec(select(Rosto).where(Rosto.pessoa_id == pessoa_id)).all()
+    eventos = session.exec(
+        select(Evento).where(
+            (Evento.pessoa_id == pessoa_id) | (Evento.pessoa_prevista_id == pessoa_id)
+        )
+    ).all()
+    return {
+        "pessoa_id": pessoa_id,
+        "nome": person.nome,
+        "rostos": len(rostos),
+        "rostos_de_eventos": sum(1 for r in rostos if r.evento_id is not None),
+        "eventos": len(eventos),
+        "eventos_com_imagem": sum(1 for ev in eventos if ev.snapshot_path),
+    }
+
+
 def delete_person(session: Session, settings: Settings, pessoa_id: int, admin_id: int | None) -> dict:
     """Exclui a pessoa e seus dados biométricos.
 

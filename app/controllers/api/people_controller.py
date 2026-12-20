@@ -15,6 +15,7 @@ from app.services.people_service import (
     delete_person,
     get_person_faces,
     list_people_with_counts,
+    person_deletion_impact,
     update_person,
 )
 
@@ -76,6 +77,16 @@ def api_delete_person(
 ) -> dict:
     """Exclui a pessoa, seus rostos e as fotos do cadastro guiado (sem volta)."""
     return delete_person(session, request.app.state.settings, pessoa_id, admin.id)
+
+
+@router.get("/{pessoa_id}/impacto-exclusao")
+def api_person_deletion_impact(
+    pessoa_id: int,
+    _: Usuario = Depends(require_admin),
+    session: Session = Depends(get_session),
+) -> dict:
+    """O que será apagado ao excluir a pessoa (para o aviso de confirmação)."""
+    return person_deletion_impact(session, pessoa_id)
 
 
 @router.get("/{pessoa_id}/rostos")

@@ -5,10 +5,11 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Optional
 
+import numpy as np
 from fastapi import HTTPException
 from sqlmodel import Session, func, select
 
-from app.models.entities import Camera, Evento, Pessoa, Rosto
+from app.models.entities import Camera, Evento, Pessoa, Rosto, bytes_to_embedding
 from app.services.audit_service import log_audit
 from app.services.config_service import increment_gallery_version
 from app.timeutil import ensure_utc, utc_now
@@ -263,3 +264,62 @@ def review_events_batch(
     )
     session.commit()
     return len(events)
+
+
+def find_similar_events(
+    session: Session,
+    evento_id: int,
+    limiar: float,
+    limite: int = 48,
+) -> dict[str, Any]:
+    """Eventos ainda não revisados cujo rosto se parece com o rosto deste evento.
+
+    Serve para vincular de uma vez as outras aparições da mesma pessoa (entregador, diarista...)
+    e assim dar mais exemplos ao modelo. Compara por similaridade de cosseno (embeddings
+    normalizados); o limiar é o de reconhecimento.
+    """
+    ev = session.get(Evento, evento_id)
+    if ev is None:
+        raise HTTPException(status_code=404, detail="Evento não encontrado.")
+    base = session.exec(select(Rosto).where(Rosto.evento_id == evento_id)).first()
+    if base is None or not base.embedding:
+        return {"evento_id": evento_id, "disponivel": False, "itens": []}
+    ref = bytes_to_embedding(base.embedding)
+    ref = ref / (float(np.linalg.norm(ref)) or 1.0)
+
+    rows = session.exec(
+        select(Rosto, Evento)
+        .join(Evento, Evento.id == Rosto.evento_id)
+        .where(
+            Rosto.evento_id.is_not(None),
+            Rosto.evento_id != evento_id,
+            Rosto.embedding_model == base.embedding_model,
+            Evento.revisado == False,  # noqa: E712
+        )
+    ).all()
+    cam_names = {c.id: c.nome for c in session.exec(select(Camera)).all()}
+
+    itens: list[dict[str, Any]] = []
+    for rosto, evento in rows:
+        if not rosto.embedding:
+            continue
+        emb = bytes_to_embedding(rosto.embedding)
+        norma = float(np.linalg.norm(emb))
+        if norma <= 0.0:
+            continue
+        score = float(np.dot(ref, emb / norma))
+        if score < limiar:
+            continue
+        itens.append(
+            {
+                "evento_id": evento.id,
+                "rosto_id": rosto.id,
+                "score": round(score, 3),
+                "tipo": evento.tipo,
+                "modo": evento.modo,
+                "camera": cam_names.get(evento.camera_id, "—"),
+                "ocorrido_em": ensure_utc(evento.ocorrido_em).isoformat(),
+            }
+        )
+    itens.sort(key=lambda item: item["score"], reverse=True)
+    return {"evento_id": evento_id, "disponivel": True, "limiar": limiar, "itens": itens[:limite]}

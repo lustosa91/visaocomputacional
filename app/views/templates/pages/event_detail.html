@@ -66,6 +66,21 @@
                         <button type="button" class="btn btn-outline-secondary" id="cancel-new-event-person">Cancelar</button>
                     </div>
                 </form>
+
+                <hr>
+                <h2 class="h6">Outras aparições deste rosto</h2>
+                <p class="small text-secondary mb-2">Vincule de uma vez os outros eventos da mesma pessoa (diarista, entregador…). Cada rosto vinculado vira exemplo para o modelo reconhecer melhor.</p>
+                <button type="button" class="btn btn-outline-secondary btn-sm" id="similar-search">
+                    <i class="bi bi-search me-1" aria-hidden="true"></i>Procurar eventos com este rosto
+                </button>
+                <div id="similar-box" class="d-none pt-2">
+                    <p class="small mb-2" id="similar-status" role="status"></p>
+                    <div id="similar-grid" class="d-flex flex-wrap gap-2 mb-2"></div>
+                    <div class="d-flex flex-wrap gap-2 align-items-center">
+                        <button type="button" class="btn btn-primary btn-sm d-none" id="similar-link"></button>
+                        <button type="button" class="btn btn-link btn-sm d-none" id="similar-toggle">Desmarcar todos</button>
+                    </div>
+                </div>
                 {% endif %}
             </div>
         </div>
@@ -137,7 +152,103 @@
             confirmPerson.disabled = !select.value;
         }
         if (payload.nova_pessoa) closeNewPerson();
+        if (select.value) loadSimilar();
     }
+
+    // ---- Outras aparições do mesmo rosto (vincular em lote) ----
+    const simBox = document.getElementById("similar-box");
+    const simStatus = document.getElementById("similar-status");
+    const simGrid = document.getElementById("similar-grid");
+    const simLink = document.getElementById("similar-link");
+    const simToggle = document.getElementById("similar-toggle");
+
+    function simChecks() { return [...simGrid.querySelectorAll("input[type=checkbox]")]; }
+    function simRefresh() {
+        const marcados = simChecks().filter(c => c.checked).length;
+        const pessoa = select.value ? select.selectedOptions[0].textContent.trim() : "";
+        simLink.classList.toggle("d-none", simChecks().length === 0);
+        simToggle.classList.toggle("d-none", simChecks().length === 0);
+        simLink.disabled = !marcados || !pessoa;
+        simLink.textContent = pessoa
+            ? `Vincular ${marcados} evento(s) a ${pessoa}`
+            : "Escolha a pessoa acima para vincular";
+        simToggle.textContent = marcados ? "Desmarcar todos" : "Marcar todos";
+    }
+
+    function simCard(item) {
+        const label = document.createElement("label");
+        label.className = "card border shadow-sm p-1 text-center small position-relative";
+        label.style.width = "104px";
+        label.style.cursor = "pointer";
+        const check = document.createElement("input");
+        check.type = "checkbox";
+        check.className = "form-check-input position-absolute m-1";
+        check.checked = true;
+        check.value = item.evento_id;
+        check.setAttribute("aria-label", `Evento ${item.evento_id}`);
+        check.addEventListener("change", simRefresh);
+        const img = document.createElement("img");
+        img.src = `/api/rostos/${encodeURIComponent(item.rosto_id)}/recorte`;
+        img.alt = "Rosto";
+        img.className = "rounded mb-1";
+        img.style.cssText = "width:96px;height:96px;object-fit:cover";
+        img.loading = "lazy";
+        const quando = document.createElement("div");
+        quando.textContent = new Date(item.ocorrido_em).toLocaleString("pt-BR", {dateStyle: "short", timeStyle: "short"});
+        const score = document.createElement("div");
+        score.className = "text-secondary";
+        score.textContent = `${item.camera} · ${Math.round(item.score * 100)}%`;
+        label.append(check, img, quando, score);
+        return label;
+    }
+
+    async function loadSimilar() {
+        simBox.classList.remove("d-none");
+        simGrid.replaceChildren();
+        simStatus.className = "small mb-2 text-secondary";
+        simStatus.textContent = "Procurando…";
+        try {
+            const data = await window.apiFetch("/api/eventos/{{ evento.id }}/semelhantes");
+            if (!data.disponivel) {
+                simStatus.textContent = "Este evento não tem rosto salvo para comparar.";
+            } else if (!data.itens.length) {
+                simStatus.textContent = "Nenhum outro evento pendente com este rosto.";
+            } else {
+                simStatus.textContent = `${data.itens.length} evento(s) pendente(s) com rosto parecido. Confira as fotos e desmarque o que não for a mesma pessoa.`;
+                data.itens.forEach(item => simGrid.append(simCard(item)));
+            }
+        } catch (error) {
+            simStatus.className = "small mb-2 text-danger";
+            simStatus.textContent = error.message;
+        }
+        simRefresh();
+    }
+
+    document.getElementById("similar-search").addEventListener("click", loadSimilar);
+    select.addEventListener("change", simRefresh);
+    simToggle.addEventListener("click", () => {
+        const marcar = !simChecks().some(c => c.checked);
+        simChecks().forEach(c => c.checked = marcar);
+        simRefresh();
+    });
+    simLink.addEventListener("click", async () => {
+        const ids = simChecks().filter(c => c.checked).map(c => Number(c.value));
+        if (!ids.length || !select.value) return;
+        simLink.disabled = true;
+        try {
+            const r = await window.apiFetch("/api/eventos/revisar-lote", {
+                method: "POST",
+                body: JSON.stringify({evento_ids: ids, pessoa_id: Number(select.value)}),
+            });
+            simChecks().filter(c => c.checked).forEach(c => c.closest("label").remove());
+            simStatus.className = "small mb-2 text-success";
+            simStatus.textContent = `${r.atualizados} evento(s) vinculados. O modelo passa a usar esses rostos.`;
+        } catch (error) {
+            simStatus.className = "small mb-2 text-danger";
+            simStatus.textContent = error.message;
+        }
+        simRefresh();
+    });
 
     existing.addEventListener("submit", event => {
         event.preventDefault();

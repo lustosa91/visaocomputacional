@@ -253,4 +253,37 @@
     window.uiPerguntar = (mensagem, opts = {}) => abrirDialogo({
         tipo: "confirmar", ...opts, cancelar: true, entrada: true, mensagem,
     });
+
+    /**
+     * Exclui uma pessoa depois de mostrar exatamente o que será apagado (rostos e fotos de eventos).
+     * Resolve true se excluiu.
+     */
+    window.excluirPessoaComAviso = async (id, nome) => {
+        let impacto;
+        try {
+            impacto = await window.apiFetch(`/api/pessoas/${encodeURIComponent(id)}/impacto-exclusao`);
+        } catch (err) {
+            await window.uiErro(err.message);
+            return false;
+        }
+        const linhas = [`Excluir ${nome} definitivamente?`, ""];
+        linhas.push(`• ${impacto.rostos} rosto(s) saem da galeria e são apagados.`);
+        if (impacto.eventos_com_imagem > 0) {
+            linhas.push(`• ⚠️ ${impacto.eventos_com_imagem} evento(s) vinculados a ${nome} perdem a foto (não dá para recuperar).`);
+        }
+        linhas.push("• As fotos do cadastro guiado são apagadas.");
+        linhas.push("", "Os eventos continuam no histórico, sem o nome. Não dá para desfazer.");
+        if (impacto.eventos_com_imagem > 0) {
+            linhas.push("Se quer só parar de reconhecer, use o botão “Desativar” na lista de Pessoas (não apaga nada).");
+        }
+        const ok = await window.uiConfirmar(linhas.join("\n"), { perigo: true, titulo: "Excluir pessoa" });
+        if (!ok) return false;
+        try {
+            await window.apiFetch(`/api/pessoas/${encodeURIComponent(id)}`, { method: "DELETE" });
+            return true;
+        } catch (err) {
+            await window.uiErro(err.message);
+            return false;
+        }
+    };
 })();

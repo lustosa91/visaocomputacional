@@ -113,19 +113,13 @@ async function createPerson() {
 }
 
 async function excluirPessoa(btn) {
-    const { id, nome, rostos } = btn.dataset;
-    const msg = `Excluir ${nome} definitivamente?\n\n` +
-        `Serão apagados ${rostos} rosto(s) e as fotos do cadastro guiado. ` +
-        `Os eventos antigos continuam no histórico, sem o nome. Não dá para desfazer.`;
-    if (!(await uiConfirmar(msg, { perigo: true, titulo: "Excluir pessoa" }))) return;
+    const { id, nome } = btn.dataset;
     btn.disabled = true;
-    try {
-        await window.apiFetch(`/api/pessoas/${encodeURIComponent(id)}`, { method: "DELETE" });
+    if (await excluirPessoaComAviso(id, nome)) {
         location.href = "/admin/pessoas";
-    } catch (err) {
-        uiErro(err.message);
-        btn.disabled = false;
+        return;
     }
+    btn.disabled = false;
 }
 
 async function togglePersonActive(id, ativo) {
