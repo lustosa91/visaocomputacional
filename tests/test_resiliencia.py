@@ -241,3 +241,44 @@ def test_telegram_desiste_apos_tentativas(temp_settings, monkeypatch):
     monkeypatch.setattr("app.alerts.telegram.asyncio.sleep", sem_espera)
     assert asyncio.run(TelegramNotifier(temp_settings).send_unknown_event({"id": 1})) is False
     assert len(chamadas) == 3
+
+
+def test_telegram_envia_foto_do_quadro_e_o_rosto(temp_settings, tmp_path):
+    import asyncio
+
+    import httpx
+
+    from app.alerts.telegram import TelegramNotifier
+
+    snap = tmp_path / "snap.jpg"
+    rosto = tmp_path / "rosto.jpg"
+    snap.write_bytes(b"\xff\xd8snap")
+    rosto.write_bytes(b"\xff\xd8rosto")
+    s = temp_settings.model_copy(update={"telegram_bot_token": "T", "telegram_chat_id": "1"})
+    chamadas: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        chamadas.append(request.url.path.rsplit("/", 1)[-1])
+        return httpx.Response(200, json={"ok": True})
+
+    transporte = httpx.MockTransport(handler)
+    real = httpx.AsyncClient
+
+    class Cliente(real):  # type: ignore[misc, valid-type]
+        def __init__(self, *a, **k):  # noqa: ANN002, ANN003
+            super().__init__(*a, transport=transporte, **k)
+
+    import app.alerts.telegram as tg
+
+    original = tg.httpx.AsyncClient
+    tg.httpx.AsyncClient = Cliente  # type: ignore[misc]
+    try:
+        ok = asyncio.run(
+            TelegramNotifier(s).send_unknown_event(
+                {"id": 1, "snapshot_path": str(snap), "recorte_path": str(rosto)}
+            )
+        )
+    finally:
+        tg.httpx.AsyncClient = original  # type: ignore[misc]
+    assert ok is True
+    assert chamadas == ["sendPhoto", "sendPhoto"]

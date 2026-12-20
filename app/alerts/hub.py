@@ -117,7 +117,7 @@ class EventHub:
 
     async def _broadcast(self, msg: dict[str, Any]) -> None:
         camera_id = msg.get("camera_id")
-        ws_msg = {k: v for k, v in msg.items() if k != "snapshot_path"}
+        ws_msg = {k: v for k, v in msg.items() if k not in ("snapshot_path", "recorte_path")}
         dead: list[WebSocket] = []
         for ws, (uid, sid) in list(self._connections.items()):
             try:

@@ -76,6 +76,23 @@ class TelegramNotifier:
                         },
                     )
                 resp.raise_for_status()
+                # Segundo envio, só com o rosto ampliado (o quadro inteiro deixa o rosto pequeno).
+                # Se falhar não refaz o alerta principal: ele já foi entregue.
+                recorte = Path(payload.get("recorte_path", "") or "")
+                if recorte.is_file():
+                    try:
+                        with recorte.open("rb") as fh:
+                            r2 = await client.post(
+                                f"{self._base_url()}/sendPhoto",
+                                data={
+                                    "chat_id": self.settings.telegram_chat_id.strip(),
+                                    "caption": f"Rosto detectado em {cam_nome}",
+                                },
+                                files={"photo": (recorte.name, fh, "image/jpeg")},
+                            )
+                        r2.raise_for_status()
+                    except Exception as exc:
+                        logger.warning("Rosto não enviado ao Telegram: %s", mask_secret_url(str(exc)))
                 return True
         except Exception as exc:
             logger.error("Falha ao enviar alerta no Telegram: %s", mask_secret_url(str(exc)))

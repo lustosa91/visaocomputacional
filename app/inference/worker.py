@@ -193,6 +193,7 @@ class InferenceWorker(threading.Thread):
                 "ocorrido_em": db_evento.ocorrido_em.isoformat(),
                 "should_notify": should_notify,
                 "snapshot_path": str(snapshot_path),
+                "recorte_path": str(crop_path),
             }
 
         if self.on_event_created is not None:
