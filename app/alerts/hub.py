@@ -12,9 +12,10 @@ from sqlmodel import Session
 
 from app.alerts.telegram import TelegramNotifier
 from app.config import Settings
-from app.models.entities import Usuario
+from app.models.entities import Sessao, Usuario
 from app.security.deps import cameras_permitidas
 from app.services.config_service import get_effective_config
+from app.timeutil import ensure_utc, utc_now
 
 logger = logging.getLogger(__name__)
 
@@ -28,7 +29,7 @@ class EventHub:
         self.telegram = TelegramNotifier(settings)
         self._loop: Optional[asyncio.AbstractEventLoop] = None
         self._queue: Optional[asyncio.Queue[dict[str, Any]]] = None
-        self._connections: dict[WebSocket, int] = {}  # websocket -> user_id
+        self._connections: dict[WebSocket, tuple[int, Optional[int]]] = {}  # ws -> (user_id, session_id)
         self._dispatcher_task: Optional[asyncio.Task[None]] = None
 
     def bind_loop(self, loop: asyncio.AbstractEventLoop) -> None:
@@ -51,9 +52,14 @@ class EventHub:
                 pass
         self._connections.clear()
 
-    async def connect(self, websocket: WebSocket, user_id: int) -> None:
+    async def connect(
+        self,
+        websocket: WebSocket,
+        user_id: int,
+        session_id: Optional[int] = None,
+    ) -> None:
         await websocket.accept()
-        self._connections[websocket] = user_id
+        self._connections[websocket] = (user_id, session_id)
 
     def disconnect(self, websocket: WebSocket) -> None:
         self._connections.pop(websocket, None)
@@ -87,6 +93,18 @@ class EventHub:
             except Exception as exc:
                 logger.warning("Erro ao despachar evento no EventHub: %s", exc)
 
+    def _session_is_active(self, user_id: int, session_id: Optional[int]) -> bool:
+        if session_id is None:
+            return True
+        with Session(self.engine) as session:
+            sess = session.get(Sessao, session_id)
+            if sess is None or sess.revogada or sess.usuario_id != user_id:
+                return False
+            if ensure_utc(sess.expira_em) <= utc_now():
+                return False
+            user = session.get(Usuario, user_id)
+            return user is not None and user.ativo and not user.trocar_senha
+
     def _user_can_see(self, user_id: int, camera_id: Optional[int]) -> bool:
         if camera_id is None:
             return True
@@ -99,12 +117,20 @@ class EventHub:
 
     async def _broadcast(self, msg: dict[str, Any]) -> None:
         camera_id = msg.get("camera_id")
+        ws_msg = {k: v for k, v in msg.items() if k != "snapshot_path"}
         dead: list[WebSocket] = []
-        for ws, uid in list(self._connections.items()):
+        for ws, (uid, sid) in list(self._connections.items()):
             try:
+                if not self._session_is_active(uid, sid):
+                    dead.append(ws)
+                    try:
+                        await ws.close(code=1008)
+                    except Exception:
+                        pass
+                    continue
                 if not self._user_can_see(uid, camera_id):
                     continue
-                await ws.send_json(msg)
+                await ws.send_json(ws_msg)
             except Exception:
                 dead.append(ws)
         for ws in dead:

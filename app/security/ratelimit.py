@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import threading
 from datetime import timedelta
 from typing import Optional
 
@@ -12,6 +13,8 @@ from app.config import Settings
 from app.models.entities import TentativaLogin, Usuario
 from app.services.audit_service import log_audit
 from app.timeutil import ensure_utc, utc_now
+
+_LOCKOUT_LOCK = threading.Lock()
 
 
 def check_login_lockout(
@@ -42,12 +45,13 @@ def check_login_lockout(
             mins = max(1, math.ceil((unlock_at - now).total_seconds() / 60.0))
             return True, mins
 
-    # 2. Bloqueio por e-mail: 5 ou mais falhas nos últimos 15 min, posteriores ao último sucesso e desbloqueado_em
+    # 2. Bloqueio por par (e-mail, IP): 5 ou mais falhas nos últimos 15 min, posteriores ao último sucesso e desbloqueado_em
     cutoff = window_start
     last_success = db.exec(
         select(TentativaLogin)
         .where(
             TentativaLogin.email == norm_email,
+            TentativaLogin.ip == ip,
             TentativaLogin.sucesso.is_(True),
             TentativaLogin.criado_em >= window_start,
         )
@@ -68,6 +72,7 @@ def check_login_lockout(
         select(TentativaLogin)
         .where(
             TentativaLogin.email == norm_email,
+            TentativaLogin.ip == ip,
             TentativaLogin.sucesso.is_(False),
             TentativaLogin.criado_em > cutoff,
         )

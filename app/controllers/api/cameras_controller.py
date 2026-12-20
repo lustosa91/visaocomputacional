@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -24,6 +25,7 @@ from app.models.schemas import (
 )
 from app.security.csrf import verify_csrf
 from app.security.deps import cameras_permitidas, require_admin, require_camera_access, require_user
+from app.security.sessions import SESSION_COOKIE_NAME, validate_session_token
 from app.services.audit_service import log_audit
 from app.services.cameras_service import (
     archive_camera,
@@ -195,10 +197,22 @@ async def api_test_unsaved_camera(
         caminho_secundario_override=payload.caminho_secundario_override,
     )
     settings = request.app.state.settings
-    result = await asyncio.wait_for(
-        test_camera_connection(cfg, settings, transporte=payload.transporte),
-        timeout=settings.camera_test_timeout_seconds,
-    )
+    try:
+        result = await asyncio.wait_for(
+            test_camera_connection(cfg, settings, transporte=payload.transporte),
+            timeout=settings.camera_test_timeout_seconds,
+        )
+    except asyncio.TimeoutError:
+        result = {
+            "ok": False,
+            "etapas": [
+                {
+                    "etapa": "timeout",
+                    "ok": False,
+                    "mensagem": "Tempo limite esgotado ao testar a câmera.",
+                }
+            ],
+        }
     log_audit(
         session,
         acao="testar_camera",
@@ -234,10 +248,22 @@ async def api_test_saved_camera(
             ],
         }
 
-    result = await asyncio.wait_for(
-        test_camera_connection(cfg, settings, transporte=cam.transporte),
-        timeout=settings.camera_test_timeout_seconds,
-    )
+    try:
+        result = await asyncio.wait_for(
+            test_camera_connection(cfg, settings, transporte=cam.transporte),
+            timeout=settings.camera_test_timeout_seconds,
+        )
+    except asyncio.TimeoutError:
+        result = {
+            "ok": False,
+            "etapas": [
+                {
+                    "etapa": "timeout",
+                    "ok": False,
+                    "mensagem": "Tempo limite esgotado ao testar a câmera.",
+                }
+            ],
+        }
     cam.ultimo_teste_em = utc_now()
     cam.ultimo_teste_ok = bool(result.get("ok"))
     if result.get("ok"):
@@ -305,19 +331,40 @@ def api_camera_snapshot(
 async def stream_camera_mjpeg(
     camera_id: int,
     request: Request,
-    user: Usuario = Depends(require_user),
-    session: Session = Depends(get_session),
 ) -> StreamingResponse:
-    cam = require_camera_access(camera_id, user, session)
+    engine = request.app.state.engine
     settings = request.app.state.settings
+    raw_token = request.cookies.get(SESSION_COOKIE_NAME)
+
+    with Session(engine) as session:
+        auth = validate_session_token(session, raw_token, settings)
+        if auth is None:
+            raise HTTPException(status_code=401, detail="Autenticação necessária.")
+        _, user = auth
+        if user.trocar_senha:
+            raise HTTPException(status_code=403, detail="É necessário trocar a senha.")
+        cam = require_camera_access(camera_id, user, session)
+        cam_id = cam.id
+
     interval = 1.0 / max(1.0, float(settings.live_fps))
 
     async def frame_generator():
+        last_check = time.monotonic()
         while True:
             if await request.is_disconnected():
                 break
+            now = time.monotonic()
+            if (now - last_check) >= 5.0:
+                last_check = now
+                with Session(engine) as sess_check:
+                    auth_check = validate_session_token(sess_check, raw_token, settings)
+                    if auth_check is None or auth_check[1].trocar_senha:
+                        break
+                    allowed = cameras_permitidas(auth_check[1], sess_check)
+                    if allowed is not None and cam_id not in allowed:
+                        break
             mgr = getattr(request.app.state, "camera_manager", None)
-            jpeg = mgr.get_live_jpeg(cam.id) if mgr is not None else None
+            jpeg = mgr.get_live_jpeg(cam_id) if mgr is not None else None
             if jpeg is not None:
                 yield (
                     b"--frame\r\n"

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import time
 from typing import Any
@@ -66,7 +67,11 @@ async def test_camera_connection(
         if not host and cam_cfg.driver == "mjpeg_http" and cam_cfg.caminho_personalizado:
             host = urlparse(cam_cfg.caminho_personalizado).hostname or ""
         try:
-            validate_camera_host(host, allow_public=settings.camera_allow_public_hosts)
+            await asyncio.to_thread(
+                validate_camera_host,
+                host,
+                allow_public=settings.camera_allow_public_hosts,
+            )
         except (SsrfBlockedError, ValueError) as exc:
             etapas.append({"etapa": "rede", "ok": False, "mensagem": str(exc)})
             return {"ok": False, "etapas": etapas}
@@ -105,14 +110,14 @@ async def test_camera_connection(
         port = cam_cfg.porta_rtsp or p_main.port or spec.porta_rtsp_padrao or 554
 
         # Etapa 1: Rede
-        ok_tcp, err_tcp = probe_rtsp_tcp(host, port, timeout=3.0)
+        ok_tcp, err_tcp = await asyncio.to_thread(probe_rtsp_tcp, host, port, 3.0)
         if not ok_tcp:
             etapas.append({"etapa": "rede", "ok": False, "mensagem": err_tcp})
             return {"ok": False, "etapas": etapas}
         etapas.append({"etapa": "rede", "ok": True, "mensagem": f"Conexão TCP OK em {host}:{port}."})
 
         # Etapa 2: Servidor RTSP
-        opt_res = probe_rtsp_options(host, port, timeout=3.0)
+        opt_res = await asyncio.to_thread(probe_rtsp_options, host, port, 3.0)
         if not opt_res.ok:
             etapas.append({"etapa": "rtsp", "ok": False, "mensagem": opt_res.error})
             return {"ok": False, "etapas": etapas}
@@ -137,7 +142,9 @@ async def test_camera_connection(
         auth_ok = False
         last_code = None
         for idx, cand_path in enumerate(candidate_paths):
-            desc = probe_rtsp_describe(host, port, cand_path, user, cam_cfg.senha, timeout=4.0)
+            desc = await asyncio.to_thread(
+                probe_rtsp_describe, host, port, cand_path, user, cam_cfg.senha, 4.0
+            )
             last_code = desc.status_code
             if desc.status_code == 200:
                 auth_ok = True
@@ -202,8 +209,8 @@ async def test_camera_connection(
     detected_transport = transports_to_try[0]
 
     for tr in transports_to_try:
-        ok_main, res_main, fps_main, jpg_main = _read_video_sample(
-            urls.principal, transporte=tr, is_webcam=is_webcam, timeout_s=8.0
+        ok_main, res_main, fps_main, jpg_main = await asyncio.to_thread(
+            _read_video_sample, urls.principal, tr, is_webcam, 8.0
         )
         if ok_main:
             detected_transport = tr
@@ -222,8 +229,8 @@ async def test_camera_connection(
     ok_sub = False
     res_sub = None
     if urls.secundario:
-        ok_sub, res_sub, _, _ = _read_video_sample(
-            urls.secundario, transporte=detected_transport, is_webcam=False, timeout_s=6.0
+        ok_sub, res_sub, _, _ = await asyncio.to_thread(
+            _read_video_sample, urls.secundario, detected_transport, False, 6.0
         )
 
     # Regra da seção 5.1: secundário se altura >= 480 px, senão principal
