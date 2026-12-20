@@ -42,12 +42,9 @@ def get_client_ip(request: Request) -> str:
     if direct in trusted:
         forwarded = request.headers.get("X-Forwarded-For")
         if forwarded:
-            parts = [p.strip() for p in forwarded.split(",") if p.strip()]
-            for ip in reversed(parts):
-                if ip not in trusted:
-                    return ip
-            if parts:
-                return parts[-1]
+            first = forwarded.split(",")[0].strip()
+            if first:
+                return first
     return direct
 
 
