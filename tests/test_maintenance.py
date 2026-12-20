@@ -138,8 +138,9 @@ def test_lgpd_delete_person_and_source_and_purge_removed_faces(
     delete_person(db_session, temp_settings, p.id, admin_id=None)
     assert not snap.exists()
     assert not crop_ev.exists()
-    db_session.refresh(ev)
-    assert ev.pessoa_id is None and ev.pessoa_prevista_id is None and ev.snapshot_path == ""
+    ev_id = ev.id
+    db_session.expire_all()
+    assert db_session.get(Evento, ev_id) is None  # evento da pessoa apagado junto
 
     # Excluir fonte apaga recorte e cache do disco; retenção purga linhas 'removido'
     src_dir = temp_settings.allowed_local_roots[0] / "src_lgpd"

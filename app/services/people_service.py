@@ -181,9 +181,7 @@ def person_deletion_impact(session: Session, pessoa_id: int) -> dict:
         "pessoa_id": pessoa_id,
         "nome": person.nome,
         "rostos": len(rostos),
-        "rostos_de_eventos": sum(1 for r in rostos if r.evento_id is not None),
-        "eventos": len(eventos),
-        "eventos_com_imagem": sum(1 for ev in eventos if ev.snapshot_path),
+        "eventos_apagados": sum(1 for ev in eventos if ev.pessoa_id == pessoa_id),
     }
 
 
@@ -194,7 +192,8 @@ def delete_person(session: Session, settings: Settings, pessoa_id: int, admin_id
     - Fotos da fonte "upload" (pasta de envios do sistema, onde o cadastro guiado grava) cujos
       rostos eram todos dela: arquivo apagado e foto marcada como removida. Fotos de pastas locais
       e do Google Drive nunca são apagadas: são arquivos do usuário.
-    - Eventos continuam no histórico, sem o vínculo com a pessoa.
+    - Eventos dela (revisados ou reconhecidos como ela) são apagados, com foto e rostos.
+      Eventos em que o sistema só achou que era ela, mas a revisão disse outra pessoa, ficam.
     """
     person = session.get(Pessoa, pessoa_id)
     if person is None:
@@ -244,13 +243,28 @@ def delete_person(session: Session, settings: Settings, pessoa_id: int, admin_id
         )
     ).all()
     arquivos_snapshots: list[Path] = []
+    eventos_apagados = 0
+    eventos_desvinculados = 0
     for ev in eventos:
-        ev.pessoa_id = None
-        ev.pessoa_prevista_id = None
-        if ev.snapshot_path:
-            arquivos_snapshots.append(Path(ev.snapshot_path))
-            ev.snapshot_path = ""
-        session.add(ev)
+        if ev.pessoa_id == pessoa_id:
+            # O evento é dessa pessoa: sem ela, sobraria só um registro sem foto e sem nome.
+            # Apaga o evento, a foto da cena e os rostos que restarem dele.
+            for r in session.exec(select(Rosto).where(Rosto.evento_id == ev.id)).all():
+                if r.recorte_path:
+                    recortes.append(Path(r.recorte_path))
+                session.delete(r)
+            session.flush()
+            if ev.snapshot_path:
+                arquivos_snapshots.append(Path(ev.snapshot_path))
+            session.delete(ev)
+            eventos_apagados += 1
+        else:
+            # O sistema achou que era ela, mas a revisão disse outra coisa: o evento é de outra
+            # pessoa (ou de um desconhecido) e fica; só o palpite antigo é esquecido.
+            ev.pessoa_prevista_id = None
+            session.add(ev)
+            eventos_desvinculados += 1
+    session.flush()
 
     session.delete(person)
     increment_gallery_version(session)
@@ -263,6 +277,7 @@ def delete_person(session: Session, settings: Settings, pessoa_id: int, admin_id
             "nome": nome,
             "rostos_removidos": len(rostos),
             "fotos_removidas": fotos_removidas,
+            "eventos_apagados": eventos_apagados,
         },
     )
     session.commit()
@@ -275,5 +290,6 @@ def delete_person(session: Session, settings: Settings, pessoa_id: int, admin_id
         "ok": True,
         "rostos_removidos": len(rostos),
         "fotos_removidas": fotos_removidas,
-        "eventos_desvinculados": len(eventos),
+        "eventos_apagados": eventos_apagados,
+        "eventos_desvinculados": eventos_desvinculados,
     }

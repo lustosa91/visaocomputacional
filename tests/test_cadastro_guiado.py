@@ -342,14 +342,19 @@ def test_excluir_pessoa_remove_rostos_fotos_do_cadastro_e_mantem_eventos(app_cli
     csrf = _login(client)
     r = client.delete(f"/api/pessoas/{pid}", headers={"X-CSRF-Token": csrf})
     assert r.status_code == 200, r.text
-    assert r.json() == {"ok": True, "rostos_removidos": 11, "fotos_removidas": 11, "eventos_desvinculados": 1}
+    assert r.json() == {
+        "ok": True,
+        "rostos_removidos": 11,
+        "fotos_removidas": 11,
+        "eventos_apagados": 1,
+        "eventos_desvinculados": 0,
+    }
 
     with Session(engine) as s:
         assert s.get(Pessoa, pid) is None and s.get(Pessoa, outro) is not None
         assert s.exec(select(Rosto)).all() == []
         assert {f.status for f in s.exec(select(Foto)).all()} == {"removida"}
-        ev = s.exec(select(Evento)).one()
-        assert ev.pessoa_id is None  # histórico mantido, sem o nome
+        assert s.exec(select(Evento)).all() == []  # evento da pessoa apagado junto
         assert get_gallery_version(s) == versao + 1
     assert not any(a.exists() for a in arquivos)
     assert not any(Path(p).exists() for p in recortes)

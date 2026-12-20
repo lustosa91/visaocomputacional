@@ -268,14 +268,11 @@
         }
         const linhas = [`Excluir ${nome} definitivamente?`, ""];
         linhas.push(`• ${impacto.rostos} rosto(s) saem da galeria e são apagados.`);
-        if (impacto.eventos_com_imagem > 0) {
-            linhas.push(`• ⚠️ ${impacto.eventos_com_imagem} evento(s) vinculados a ${nome} perdem a foto (não dá para recuperar).`);
+        if (impacto.eventos_apagados > 0) {
+            linhas.push(`• ${impacto.eventos_apagados} evento(s) de ${nome} são apagados, com as fotos.`);
         }
         linhas.push("• As fotos do cadastro guiado são apagadas.");
-        linhas.push("", "Os eventos continuam no histórico, sem o nome. Não dá para desfazer.");
-        if (impacto.eventos_com_imagem > 0) {
-            linhas.push("Se quer só parar de reconhecer, use o botão “Desativar” na lista de Pessoas (não apaga nada).");
-        }
+        linhas.push("", "Não dá para desfazer. Se quer só parar de reconhecer, use o botão “Desativar” na lista de Pessoas (não apaga nada).");
         const ok = await window.uiConfirmar(linhas.join("\n"), { perigo: true, titulo: "Excluir pessoa" });
         if (!ok) return false;
         try {
