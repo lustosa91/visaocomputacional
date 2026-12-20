@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlunparse
 
 from app.cameras.drivers.base import (
     CameraConfig,
@@ -17,6 +17,18 @@ logger = logging.getLogger(__name__)
 
 class OnvifError(RuntimeError):
     """Erro amigável de consulta ONVIF."""
+
+
+def strip_rtsp_credentials(url: str) -> str:
+    """Remove usuario:senha@ de uma URL RTSP antes de persistir ou retornar em JSON."""
+    if not url:
+        return ""
+    p = urlparse(url)
+    if not p.hostname:
+        return url
+    host_part = f"[{p.hostname}]" if ":" in p.hostname else p.hostname
+    netloc = f"{host_part}:{p.port}" if p.port else host_part
+    return urlunparse((p.scheme, netloc, p.path, p.params, p.query, p.fragment))
 
 
 class OnvifDriver:
@@ -113,7 +125,7 @@ class OnvifDriver:
                         "Transport": {"Protocol": "RTSP"},
                     }
                     uri_resp = await media.GetStreamUri(req)
-                    uri = str(uri_resp.Uri)
+                    uri = strip_rtsp_credentials(str(uri_resp.Uri))
                     width = 0
                     height = 0
                     if getattr(prof, "VideoEncoderConfiguration", None) and prof.VideoEncoderConfiguration.Resolution:

@@ -12,6 +12,7 @@ import cv2
 
 from app.cameras.drivers import get_driver
 from app.cameras.drivers.base import CameraConfig, format_channel_path
+from app.cameras.drivers.onvif import strip_rtsp_credentials
 from app.cameras.opener import open_capture
 from app.cameras.rtsp_probe import (
     SsrfBlockedError,
@@ -84,8 +85,8 @@ async def test_camera_connection(
             urls = await driver.resolver(cam_cfg)
             perfis_onvif = urls.perfis
             urls_resolvidas_save = {
-                "principal": urls.principal,
-                "secundario": urls.secundario or "",
+                "principal": strip_rtsp_credentials(urls.principal),
+                "secundario": strip_rtsp_credentials(urls.secundario or ""),
             }
             etapas.append(
                 {

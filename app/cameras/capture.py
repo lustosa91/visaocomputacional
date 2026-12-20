@@ -15,6 +15,7 @@ from sqlalchemy.engine import Engine
 from sqlmodel import Session
 
 from app.cameras.drivers import get_driver
+from app.cameras.drivers.onvif import strip_rtsp_credentials
 from app.cameras.motion import MotionDetector
 from app.cameras.opener import open_capture
 from app.cameras.zones import ZoneMask
@@ -199,7 +200,10 @@ class CameraCaptureThread(threading.Thread):
                 try:
                     urls = asyncio.run(drv.resolver(cfg))
                     cam.urls_resolvidas = json.dumps(
-                        {"principal": urls.principal, "secundario": urls.secundario or ""}
+                        {
+                            "principal": strip_rtsp_credentials(urls.principal),
+                            "secundario": strip_rtsp_credentials(urls.secundario or ""),
+                        }
                     )
                     session.add(cam)
                     session.commit()

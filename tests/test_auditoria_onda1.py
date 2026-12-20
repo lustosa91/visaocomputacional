@@ -49,3 +49,62 @@ async def test_c01_onvif_keeps_session_open_for_get_stream_uri():
 
     assert state["closed"] is True
     assert urls.principal == "rtsp://admin:segredo@192.168.1.50:554/stream1"
+
+
+def test_s01_onvif_urls_resolvidas_never_persist_or_return_password(app_client):
+    from unittest.mock import AsyncMock
+
+    from sqlmodel import Session
+
+    from app.cameras.drivers.base import StreamUrls
+    from app.models.entities import Camera
+    from app.security.crypto import cifrar
+    from app.services.cameras_service import build_camera_config
+
+    client, settings, engine = app_client
+    client.cookies.clear()
+    r_login = client.post("/api/auth/login", json={"email": "admin@casa.local", "senha": "SenhaForte123!"})
+    csrf = r_login.json()["csrf_token"]
+
+    secret_pwd = "SenhaSuperSecretaOnvif99"
+    with Session(engine) as s:
+        cam = Camera(
+            uuid="cam-s01",
+            nome="OnvifS01",
+            driver="onvif",
+            host="192.168.1.60",
+            porta_onvif=80,
+            usuario="admin",
+            senha_cifrada=cifrar(secret_pwd, settings.secrets_dir),
+            habilitada=False,
+        )
+        s.add(cam)
+        s.commit()
+        s.refresh(cam)
+        cam_id = cam.id
+
+    fake_urls = StreamUrls(
+        principal=f"rtsp://admin:{secret_pwd}@192.168.1.60:554/main",
+        secundario=f"rtsp://admin:{secret_pwd}@192.168.1.60:554/sub",
+        mascarada_principal="rtsp://admin:••••@192.168.1.60:554/main",
+        perfis=[{"token": "p1", "nome": "Main", "uri": "rtsp://192.168.1.60:554/main", "pixels": 1000, "resolucao": "1920x1080"}],
+    )
+    with (
+        patch("app.cameras.drivers.onvif.OnvifDriver.resolver", new=AsyncMock(return_value=fake_urls)),
+        patch("app.cameras.tester.probe_rtsp_tcp", return_value=(True, None)),
+        patch("app.cameras.tester.probe_rtsp_options", return_value=SimpleNamespace(ok=True, error=None)),
+        patch("app.cameras.tester.probe_rtsp_describe", return_value=SimpleNamespace(status_code=200)),
+        patch("app.cameras.tester._read_video_sample", return_value=(True, (1920, 1080), 25.0, None)),
+    ):
+        resp = client.post(f"/api/cameras/{cam_id}/testar", headers={"X-CSRF-Token": csrf})
+        assert resp.status_code == 200
+        body = resp.text
+        assert secret_pwd not in body
+
+    with Session(engine) as s:
+        cam_db = s.get(Camera, cam_id)
+        assert cam_db.urls_resolvidas is not None
+        assert secret_pwd not in cam_db.urls_resolvidas
+        cfg, _ = build_camera_config(cam_db, settings.secrets_dir)
+        rebuilt = OnvifDriver().montar_urls(cfg)
+        assert rebuilt.principal == f"rtsp://admin:{secret_pwd}@192.168.1.60:554/main"
