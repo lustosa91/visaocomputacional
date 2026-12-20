@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from sqlmodel import Session
 
 from app.db.session import get_session
@@ -12,6 +12,7 @@ from app.security.csrf import verify_csrf
 from app.security.deps import require_admin, require_user
 from app.services.people_service import (
     create_person,
+    delete_person,
     get_person_faces,
     list_people_with_counts,
     update_person,
@@ -63,6 +64,18 @@ def api_update_person(
         observacao=payload.observacao,
     )
     return {"id": p.id, "nome": p.nome, "tipo": p.tipo, "ativo": p.ativo, "observacao": p.observacao}
+
+
+@router.delete("/{pessoa_id}")
+def api_delete_person(
+    pessoa_id: int,
+    request: Request,
+    _: None = Depends(verify_csrf),
+    admin: Usuario = Depends(require_admin),
+    session: Session = Depends(get_session),
+) -> dict:
+    """Exclui a pessoa, seus rostos e as fotos do cadastro guiado (sem volta)."""
+    return delete_person(session, request.app.state.settings, pessoa_id, admin.id)
 
 
 @router.get("/{pessoa_id}/rostos")

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import cv2
 import numpy as np
 import pytest
@@ -284,3 +286,53 @@ def test_menu_cadastrar_pessoa_abre_pagina_com_nome(app_client):
     assert "João" in html  # opção de capturar mais ângulos de quem já existe
     assert "let PESSOA_ID = null" in html
     assert 'href="/admin/cadastrar-pessoa"' in client.get("/").text
+
+
+# ---------- Exclusão de pessoa ----------
+
+def test_excluir_pessoa_remove_rostos_fotos_do_cadastro_e_mantem_eventos(app_client):
+    from app.models.entities import Camera, Evento
+
+    client, settings, engine = app_client
+    pid = _criar_pessoa(engine)
+    outro = _criar_pessoa(engine, "Outro")
+    with Session(engine) as s:
+        concluir_cadastro(s, settings, _EngineRoteiro({}), pid, admin_id=None, fotos=_fotos_ok())
+        cam = Camera(uuid="cam-x", nome="Portão", driver="icsee")
+        s.add(cam)
+        s.commit()
+        s.refresh(cam)
+        s.add(Evento(uuid="ev-1", tipo="reconhecido", pessoa_id=pid, camera_id=cam.id, modo="dia", snapshot_path="x.jpg"))
+        s.commit()
+        arquivos = [settings.uploads_dir / f.id_externo for f in s.exec(select(Foto)).all()]
+        recortes = [r.recorte_path for r in s.exec(select(Rosto)).all()]
+        versao = get_gallery_version(s)
+    assert all(a.exists() for a in arquivos) and len(recortes) == 11
+
+    csrf = _login(client)
+    r = client.delete(f"/api/pessoas/{pid}", headers={"X-CSRF-Token": csrf})
+    assert r.status_code == 200, r.text
+    assert r.json() == {"ok": True, "rostos_removidos": 11, "fotos_removidas": 11, "eventos_desvinculados": 1}
+
+    with Session(engine) as s:
+        assert s.get(Pessoa, pid) is None and s.get(Pessoa, outro) is not None
+        assert s.exec(select(Rosto)).all() == []
+        assert {f.status for f in s.exec(select(Foto)).all()} == {"removida"}
+        ev = s.exec(select(Evento)).one()
+        assert ev.pessoa_id is None  # histórico mantido, sem o nome
+        assert get_gallery_version(s) == versao + 1
+    assert not any(a.exists() for a in arquivos)
+    assert not any(Path(p).exists() for p in recortes)
+
+    assert client.delete(f"/api/pessoas/{pid}", headers={"X-CSRF-Token": csrf}).status_code == 404
+
+
+def test_excluir_pessoa_exige_admin_e_csrf(app_client):
+    client, _, engine = app_client
+    pid = _criar_pessoa(engine)
+    _login(client)
+    assert client.delete(f"/api/pessoas/{pid}").status_code in (401, 403)
+    csrf_v = _login(client, "vis@casa.local")
+    assert client.delete(f"/api/pessoas/{pid}", headers={"X-CSRF-Token": csrf_v}).status_code == 403
+    with Session(engine) as s:
+        assert s.get(Pessoa, pid) is not None

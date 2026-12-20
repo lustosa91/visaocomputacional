@@ -38,6 +38,11 @@
                             onclick="togglePersonActive({{ p.id }}, {{ 'false' if p.ativo else 'true' }})">
                         {{ 'Desativar' if p.ativo else 'Ativar' }}
                     </button>
+                    <button type="button" class="btn btn-sm btn-outline-danger" title="Excluir pessoa" aria-label="Excluir {{ p.nome }}"
+                            data-id="{{ p.id }}" data-nome="{{ p.nome }}" data-rostos="{{ p.rostos_total }}"
+                            onclick="excluirPessoa(this)">
+                        <i class="bi bi-trash"></i>
+                    </button>
                 </div>
             </div>
         </div>
@@ -91,6 +96,22 @@ async function createPerson() {
         location.reload();
     } catch (err) {
         alert(err.message);
+    }
+}
+
+async function excluirPessoa(btn) {
+    const { id, nome, rostos } = btn.dataset;
+    const msg = `Excluir ${nome} definitivamente?\n\n` +
+        `Serão apagados ${rostos} rosto(s) e as fotos do cadastro guiado. ` +
+        `Os eventos antigos continuam no histórico, sem o nome. Não dá para desfazer.`;
+    if (!confirm(msg)) return;
+    btn.disabled = true;
+    try {
+        await window.apiFetch(`/api/pessoas/${encodeURIComponent(id)}`, { method: "DELETE" });
+        location.href = "/admin/pessoas";
+    } catch (err) {
+        alert(err.message);
+        btn.disabled = false;
     }
 }
 
