@@ -113,3 +113,13 @@ def test_login_csrf_double_submit_and_next_validation(app_client):
     assert r_get.status_code == 200
     r_bad = client.post("/login", data={"email": "admin@casa.local", "senha": "SenhaForte123!"})
     assert r_bad.status_code == 403
+
+
+def test_validate_next_url_rejeita_caracteres_de_controle_e_variantes():
+    from app.security.deps import validate_next_url
+
+    for ruim in ["/\t/evil.com", "/\n/evil.com", "/\r/evil.com", "//evil.com", "/\\evil.com",
+                 "https://evil.com", "/a b", "/javascript:alert(1)"]:
+        assert validate_next_url(ruim) == "/", ruim
+    assert validate_next_url("/eventos?pagina=2") == "/eventos?pagina=2"
+    assert validate_next_url(None) == "/"

@@ -18,6 +18,9 @@ def validate_next_url(next_url: str | None) -> str:
     if not next_url:
         return "/"
     raw = next_url.strip()
+    # Navegadores descartam tab/CR/LF dentro da URL ("/\t/evil.com" vira "//evil.com").
+    if not raw.isprintable() or any(c.isspace() for c in raw):
+        return "/"
     if not raw.startswith("/") or raw.startswith("//") or "\\" in raw:
         return "/"
     if "://" in raw or raw.lower().startswith("/javascript:"):
