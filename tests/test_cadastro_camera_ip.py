@@ -122,3 +122,19 @@ def test_pagina_lista_cameras_cadastradas_como_fonte(app_client):
     assert 'id="cg-fonte"' in html and "Câmera: Portão" in html
     assert "Desligada" not in html
     assert "/api/cadastro-guiado/analisar-camera" in html
+
+
+def test_seletor_fica_dentro_do_formulario_e_pode_trocar_durante_a_captura(app_client):
+    client, _, engine = app_client
+    with Session(engine) as s:
+        s.add(Camera(uuid="cam-teste", nome="Camera TESTE", driver="icsee"))
+        s.commit()
+    _login(client)
+    html = client.get("/admin/cadastrar-pessoa").text
+    form = html[html.index('id="cg-form-nome"'):html.index("</form>", html.index('id="cg-form-nome"'))]
+    # o seletor está no formulário, antes do botão Continuar (não dá para passar sem ver)
+    assert form.index('id="cg-fonte"') < form.index('id="cg-continuar"')
+    assert "Câmera: Camera TESTE" in form
+    # durante a captura também dá para trocar a fonte
+    assert 'id="cg-fonte-sessao"' in html
+    assert html.count('id="cg-fonte"') == 1

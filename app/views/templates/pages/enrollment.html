@@ -12,16 +12,18 @@
     ângulo e captura sozinho; as fotos entram já confirmadas no reconhecimento, sem precisar rotular.
 </p>
 
+{% macro seletor_fonte() %}
 {% if cameras_cadastro %}
-<div id="cg-fonte-box" class="mb-3" style="max-width:720px">
+<div id="cg-fonte-box" class="mb-3">
     <label class="form-label fw-semibold" for="cg-fonte">De onde vem a imagem</label>
-    <select id="cg-fonte" class="form-select">
+    <select id="cg-fonte" class="form-select form-select-lg">
         <option value="">Este aparelho (celular ou webcam)</option>
         {% for c in cameras_cadastro %}<option value="{{ c.id }}">Câmera: {{ c.nome }}</option>{% endfor %}
     </select>
     <div class="form-text" id="cg-fonte-ajuda">Use a câmera deste celular ou computador.</div>
 </div>
 {% endif %}
+{% endmacro %}
 
 <div id="cg-aviso" class="alert alert-warning small d-none" role="alert"></div>
 
@@ -44,6 +46,7 @@
         </select>
     </details>
     {% endif %}
+    {{ seletor_fonte() }}
     <button type="submit" class="btn btn-primary btn-lg w-100" id="cg-continuar" style="min-height:52px">
         <i class="bi bi-camera-video me-1"></i>Continuar e abrir câmera
     </button>
@@ -52,7 +55,8 @@
 </form>
 {% endif %}
 
-<div id="cg-inicio" class="mb-3{% if not person %} d-none{% endif %}">
+<div id="cg-inicio" class="mb-3{% if not person %} d-none{% endif %}" style="max-width:720px">
+    {% if person %}{{ seletor_fonte() }}{% endif %}
     <button type="button" class="btn btn-primary btn-lg w-100" id="cg-iniciar" style="min-height:52px">
         <i class="bi bi-camera-video me-1"></i>Iniciar câmera
     </button>
@@ -76,6 +80,12 @@
     <div id="cg-miniaturas" class="d-flex flex-wrap justify-content-center gap-1 mb-3"></div>
 
     <div class="d-flex flex-wrap justify-content-center gap-2 mb-3">
+        {% if cameras_cadastro %}
+        <select id="cg-fonte-sessao" class="form-select w-auto" style="min-height:44px" aria-label="De onde vem a imagem">
+            <option value="">Este aparelho</option>
+            {% for c in cameras_cadastro %}<option value="{{ c.id }}">Câmera: {{ c.nome }}</option>{% endfor %}
+        </select>
+        {% endif %}
         <button type="button" class="btn btn-outline-secondary" id="cg-trocar" style="min-height:44px">
             <i class="bi bi-arrow-repeat me-1"></i>Trocar câmera
         </button>
@@ -372,7 +382,7 @@
             return false;
         }
         $("cg-inicio").classList.add("d-none");
-        $("cg-fonte-box")?.classList.add("d-none");
+        if ($("cg-fonte-sessao")) $("cg-fonte-sessao").value = cameraId === null ? "" : String(cameraId);
         $("cg-sessao").classList.remove("d-none");
         if (!primeiraResposta) $("cg-instrucao").textContent = "Preparando reconhecimento… (a primeira vez pode levar alguns segundos)";
         renderProgresso();
@@ -385,7 +395,6 @@
         pararCamera();
         limparOverlay();
         $("cg-sessao").classList.add("d-none");
-        $("cg-fonte-box")?.classList.remove("d-none");
         const box = $("cg-resultado");
         box.classList.remove("d-none");
         box.innerHTML = `<div class="alert alert-info"><span class="spinner-border spinner-border-sm me-2"></span>Enviando ${capturas.length} fotos e conferindo…</div>`;
@@ -475,6 +484,20 @@
         }
     });
     $("cg-existente")?.addEventListener("change", (ev) => { $("cg-nome").required = !ev.target.value; });
+    $("cg-fonte-sessao")?.addEventListener("change", async (ev) => {
+        // Troca a fonte no meio da captura, sem perder as fotos já feitas.
+        cameraId = ev.target.value ? parseInt(ev.target.value, 10) : null;
+        if ($("cg-fonte")) $("cg-fonte").value = ev.target.value;
+        limparOverlay();
+        primeiraResposta = false;
+        $("cg-instrucao").textContent = "Trocando a imagem…";
+        try {
+            await abrirCamera();
+            aviso("");
+        } catch (e) {
+            aviso(e.message || "Não foi possível abrir a câmera.");
+        }
+    });
     $("cg-trocar").addEventListener("click", async () => {
         facing = facing === "environment" ? "user" : "environment";
         try { await abrirCamera(); } catch (e) { aviso(e.message); }
