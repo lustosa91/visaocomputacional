@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from sqlmodel import Session
 
 from app.config import Settings
+from app.db.session import dispose_engine, get_engine, get_session
 from app.imageio import write_image
 from app.logging_config import SecretMaskingFilter, SecretMaskingFormatter
 from app.main import create_app
@@ -153,16 +154,27 @@ def test_security_headers_docs_disabled_and_secure_cookie(tmp_path: Path):
         enable_scheduler=False,
     )
     app = create_app(s)
-    with TestClient(app, base_url="https://testserver") as c:
-        r = c.get("/health")
-        assert r.status_code == 200
-        assert r.headers["x-content-type-options"] == "nosniff"
-        assert r.headers["x-frame-options"] == "DENY"
-        assert "content-security-policy" in r.headers
-        assert "strict-transport-security" in r.headers
-        assert c.get("/docs").status_code == 404
-        assert c.get("/openapi.json").status_code == 404
+    engine = get_engine(s)
 
-        r_login = c.get("/login")
-        set_cookie = r_login.headers.get("set-cookie", "")
-        assert "Secure" in set_cookie
+    def _override_session():
+        with Session(engine) as sess:
+            yield sess
+
+    app.dependency_overrides[get_session] = _override_session
+
+    try:
+        with TestClient(app, base_url="https://testserver") as c:
+            r = c.get("/health")
+            assert r.status_code == 200
+            assert r.headers["x-content-type-options"] == "nosniff"
+            assert r.headers["x-frame-options"] == "DENY"
+            assert "content-security-policy" in r.headers
+            assert "strict-transport-security" in r.headers
+            assert c.get("/docs").status_code == 404
+            assert c.get("/openapi.json").status_code == 404
+
+            r_login = c.get("/login")
+            set_cookie = r_login.headers.get("set-cookie", "")
+            assert "Secure" in set_cookie
+    finally:
+        dispose_engine(s.db_path)
