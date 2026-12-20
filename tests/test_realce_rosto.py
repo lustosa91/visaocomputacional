@@ -106,3 +106,26 @@ def test_telegram_manda_original_se_realce_falhar(temp_settings, tmp_path):
     assert ok is True and len(enviados) == 2
     assert b"rosto-original" in enviados[1][1]
     assert "ampliado e realçado".encode() not in enviados[1][1]
+
+
+def _std_lum(img: np.ndarray) -> float:
+    return float(cv2.cvtColor(img, cv2.COLOR_BGR2LAB)[:, :, 0].std())
+
+
+def test_nao_aumenta_contraste_de_imagem_ja_contrastada():
+    forte = np.full((300, 240, 3), 40, np.uint8)
+    forte[:, 120:] = 210
+    cv2.circle(forte, (120, 150), 70, (90, 120, 170), -1)
+    forte = cv2.GaussianBlur(forte, (0, 0), 3)
+    assert _std_lum(forte) >= 40
+    out = realcar_rosto(forte)
+    base = cv2.resize(forte, out.shape[1::-1], interpolation=cv2.INTER_LANCZOS4)
+    assert _std_lum(out) <= _std_lum(base) * 1.08  # só a nitidez suave mexe
+
+
+def test_corrige_contraste_de_imagem_apagada():
+    escura = (_rosto_pequeno(200, 160) // 4 + 20).astype(np.uint8)
+    assert _std_lum(escura) < 40
+    out = realcar_rosto(escura)
+    base = cv2.resize(escura, out.shape[1::-1], interpolation=cv2.INTER_LANCZOS4)
+    assert _std_lum(out) > _std_lum(base)
