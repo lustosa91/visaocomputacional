@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from sqlmodel import Session
@@ -12,15 +12,41 @@ from app.alerts.telegram import TelegramNotifier
 from app.db.session import get_session
 from app.models.entities import Usuario
 from app.security.csrf import verify_csrf
-from app.security.deps import require_admin
+from app.security.deps import require_admin, require_user
 from app.services.config_service import (
     ConfigValidationError,
+    alert_status,
     get_effective_config,
+    set_alert_pause,
     update_dynamic_config,
 )
 from app.sources.sync import recalculate_night_embeddings
 
 router = APIRouter(prefix="/api/config", tags=["config"])
+
+
+@router.get("/alertas")
+def api_alert_status(
+    request: Request,
+    _: Usuario = Depends(require_user),
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    settings = request.app.state.settings
+    return alert_status(get_effective_config(session, settings), settings.timezone)
+
+
+@router.patch("/alertas/pausa")
+def api_pause_alerts(
+    request: Request,
+    minutos: Literal[15, 30, 60, 120, 240] | None = Body(..., embed=True),
+    _: None = Depends(verify_csrf),
+    admin: Usuario = Depends(require_admin),
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    try:
+        return set_alert_pause(session, request.app.state.settings, minutos, admin.id)
+    except ConfigValidationError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 @router.get("")

@@ -4,7 +4,7 @@
 {% block content %}
 <div class="d-flex align-items-center gap-2 mb-2">
     <a href="{% if person %}/admin/pessoas/{{ person.id }}{% else %}/admin/pessoas{% endif %}" class="btn btn-sm btn-outline-secondary" aria-label="Voltar"><i class="bi bi-arrow-left"></i></a>
-    <h5 class="mb-0 text-truncate"><i class="bi bi-person-bounding-box text-primary me-1"></i>{% if person %}Cadastro guiado — {% else %}Cadastrar pessoa<span id="cg-titulo-sep" class="d-none"> — </span>{% endif %}<span id="cg-nome-titulo">{{ person.nome if person else "" }}</span></h5>
+    <h1 class="h5 mb-0 text-break"><i class="bi bi-person-bounding-box text-primary me-1" aria-hidden="true"></i>{% if person %}Cadastro guiado · {% else %}Cadastrar pessoa<span id="cg-titulo-sep" class="d-none"> · </span>{% endif %}<span id="cg-nome-titulo">{{ person.nome if person else "" }}</span></h1>
 </div>
 <p class="small text-muted mb-2">
     Funciona com o celular (aponte a câmera traseira para a pessoa) ou com a webcam do computador
@@ -23,12 +23,13 @@
         <option value="morador">Morador</option>
         <option value="visitante_frequente">Visitante frequente</option>
     </select>
-    {% if people %}
+    {% if people|selectattr('ativo')|list %}
     <details class="small mb-3">
         <summary>Ou capturar mais ângulos de quem já está cadastrado</summary>
+        <label for="cg-existente" class="visually-hidden">Pessoa já cadastrada</label>
         <select id="cg-existente" class="form-select mt-2">
-            <option value="">—</option>
-            {% for p in people %}<option value="{{ p.id }}">{{ p.nome }} ({{ p.rostos_total }} rostos)</option>{% endfor %}
+            <option value="">Escolha uma pessoa</option>
+            {% for p in people if p.ativo %}<option value="{{ p.id }}" data-name="{{ p.nome }}">{{ p.nome }} ({{ p.rostos_total }} rostos)</option>{% endfor %}
         </select>
     </details>
     {% endif %}
@@ -36,6 +37,7 @@
         <i class="bi bi-camera-video me-1"></i>Continuar e abrir câmera
     </button>
     <div class="form-text">No iPhone, abra o sistema pelo Safari. Se aparecer aviso de conexão não privada, veja como instalar o certificado em <a href="/camera-navegador">Câmera do navegador</a>.</div>
+    <div class="form-text">Já tem as fotos? <a href="/admin/enviar">Enviar arquivos de foto</a>.</div>
 </form>
 {% endif %}
 
@@ -84,6 +86,7 @@
 
     let PESSOA_ID = {{ person.id|int if person else "null" }};
     let PESSOA_NOME = {{ (person.nome if person else "")|tojson }};
+    let TIPO_PESSOA = "morador";
     const pessoaUrl = () => `/admin/pessoas/${PESSOA_ID}`;
     const PASSOS = [
         { alvo: "frente",   n: 3, rotulo: "Frente",   texto: "Peça para olhar direto para a câmera" },
@@ -302,16 +305,25 @@
         try {
             await abrirCamera();
         } catch (e) {
-            aviso(e.name === "NotAllowedError"
-                ? "Permissão da câmera negada. Libere a câmera para este site nas configurações do navegador."
-                : (e.message || "Não foi possível abrir a câmera."));
-            return;
+            const messages = {
+                NotAllowedError: "Permita o uso da câmera nas configurações do navegador e tente novamente.",
+                NotFoundError: "Nenhuma câmera disponível. Conecte uma câmera ou envie as fotos.",
+                NotReadableError: "A câmera está ocupada. Feche outros aplicativos que a estejam usando e tente novamente.",
+            };
+            aviso(messages[e.name] || e.message || "Não foi possível abrir a câmera. Tente novamente.");
+            const nameForm = $("cg-form-nome");
+            const showingName = nameForm && !nameForm.classList.contains("d-none");
+            const retry = showingName ? $("cg-continuar") : $("cg-iniciar");
+            retry.textContent = "Tentar câmera novamente";
+            $("cg-inicio").classList.toggle("d-none", Boolean(showingName));
+            return false;
         }
         $("cg-inicio").classList.add("d-none");
         $("cg-sessao").classList.remove("d-none");
         if (!primeiraResposta) $("cg-instrucao").textContent = "Preparando reconhecimento… (a primeira vez pode levar alguns segundos)";
         renderProgresso();
         iniciarCiclo();
+        return true;
     }
 
     async function concluir() {
@@ -324,7 +336,12 @@
         box.innerHTML = `<div class="alert alert-info"><span class="spinner-border spinner-border-sm me-2"></span>Enviando ${capturas.length} fotos e conferindo…</div>`;
 
         const fd = new FormData();
-        fd.append("pessoa_id", String(PESSOA_ID));
+        if (PESSOA_ID !== null) {
+            fd.append("pessoa_id", String(PESSOA_ID));
+        } else {
+            fd.append("nome", PESSOA_NOME);
+            fd.append("tipo", TIPO_PESSOA);
+        }
         capturas.forEach((c, i) => {
             fd.append("arquivos", c.blob, `captura_${i}.jpg`);
             fd.append("angulos", c.alvo);
@@ -335,6 +352,8 @@
                 `<li>Foto ${d.indice + 1} (${esc(d.angulo)}): ${esc(d.motivo)}</li>`).join("");
             const lista = descartes ? `<div class="small mt-2">Descartadas:</div><ul class="small mb-0">${descartes}</ul>` : "";
             if (r.ok) {
+                PESSOA_ID = r.pessoa_id ?? PESSOA_ID;
+                history.replaceState(null, "", `/admin/pessoas/${PESSOA_ID}/cadastro-guiado`);
                 box.innerHTML = `<div class="alert alert-success">
                     <div class="fw-semibold"><i class="bi bi-check-circle-fill me-1"></i>${r.aceitas} rostos cadastrados para ${esc(PESSOA_NOME)}.</div>
                     <div class="small">Já valem para o reconhecimento das câmeras.</div>${lista}</div>
@@ -345,19 +364,24 @@
                     </div>`;
             } else {
                 box.innerHTML = `<div class="alert alert-warning">
-                    <div class="fw-semibold">Poucas fotos válidas (mínimo ${r.minimo}). Nada foi gravado.</div>${lista}</div>
-                    <button type="button" class="btn btn-primary" id="cg-de-novo">Refazer</button>`;
+                    <div class="fw-semibold">${esc(r.erro || `Poucas fotos válidas (mínimo ${r.minimo}). Nenhuma foto foi gravada.`)}</div>${lista}</div>
+                    <div class="d-flex flex-wrap gap-2">
+                        <button type="button" class="btn ${r.erro ? 'btn-outline-secondary' : 'btn-primary'}" id="cg-de-novo">Refazer captura</button>
+                        <a href="/admin/cadastrar-pessoa" class="btn ${r.erro ? 'btn-primary' : 'btn-outline-secondary'}">Escolher pessoa</a>
+                    </div>`;
             }
         } catch (e) {
             box.innerHTML = `<div class="alert alert-danger">${esc(e.message)}</div>
                 <button type="button" class="btn btn-primary" id="cg-de-novo">Tentar de novo</button>`;
+            $("cg-de-novo").addEventListener("click", concluir);
+            return;
         }
         $("cg-de-novo")?.addEventListener("click", () => { recomecar(); comecar(); });
     }
 
     $("cg-iniciar").addEventListener("click", comecar);
 
-    // Menu "Cadastrar pessoa": cria (ou escolhe) a pessoa e já abre a câmera no mesmo toque.
+    // O cadastro novo é gravado junto com as fotos aprovadas.
     $("cg-form-nome")?.addEventListener("submit", async (ev) => {
         ev.preventDefault();
         const btn = $("cg-continuar");
@@ -367,22 +391,19 @@
             const existente = $("cg-existente")?.value;
             if (existente) {
                 PESSOA_ID = parseInt(existente, 10);
-                PESSOA_NOME = $("cg-existente").selectedOptions[0].textContent.replace(/\s*\(\d+ rostos\)$/, "");
+                PESSOA_NOME = $("cg-existente").selectedOptions[0].dataset.name;
             } else {
                 const nome = $("cg-nome").value.trim();
                 if (!nome) { aviso("Informe o nome da pessoa."); return; }
-                const p = await window.apiFetch("/api/pessoas", {
-                    method: "POST",
-                    body: JSON.stringify({ nome, tipo: $("cg-tipo").value }),
-                });
-                PESSOA_ID = p.id;
-                PESSOA_NOME = p.nome;
+                PESSOA_ID = null;
+                PESSOA_NOME = nome;
+                TIPO_PESSOA = $("cg-tipo").value;
             }
-            $("cg-nome-titulo").textContent = PESSOA_NOME;
-            $("cg-titulo-sep")?.classList.remove("d-none");
-            $("cg-form-nome").classList.add("d-none");
-            history.replaceState(null, "", `/admin/pessoas/${PESSOA_ID}/cadastro-guiado`);
-            await comecar();
+            if (await comecar()) {
+                $("cg-nome-titulo").textContent = PESSOA_NOME;
+                $("cg-titulo-sep")?.classList.remove("d-none");
+                $("cg-form-nome").classList.add("d-none");
+            }
         } catch (e) {
             aviso(e.message || "Não foi possível cadastrar a pessoa.");
         } finally {

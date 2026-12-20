@@ -229,11 +229,21 @@ def concluir_cadastro(
         raise RuntimeError("Fonte padrão de upload não encontrada.")
 
     nomes = [f"cadastro_{c[0]:02d}.jpg" for c in aceitas]
-    salvo = process_uploaded_bytes([(n, c[2]) for n, c in zip(nomes, aceitas)], settings, session)
+    salvo = process_uploaded_bytes(
+        [(n, c[2]) for n, c in zip(nomes, aceitas)], settings, session,
+        min_accepted=MIN_FOTOS_ACEITAS,
+    )
     caminho_por_nome = dict(zip(salvo["accepted_names"], salvo["accepted_paths"]))
+    rejeitadas = {item["arquivo"]: item["motivo"] for item in salvo["rejected"]}
+    valid_names = set(salvo["valid_names"])
     for nome, c in zip(nomes, aceitas):
-        if nome not in caminho_por_nome:
-            descartadas.append({"indice": c[0], "angulo": c[1], "motivo": "foto repetida"})
+        if nome not in valid_names:
+            descartadas.append({
+                "indice": c[0], "angulo": c[1], "motivo": rejeitadas.get(nome, "foto repetida")
+            })
+    if len(caminho_por_nome) < MIN_FOTOS_ACEITAS:
+        descartadas.sort(key=lambda d: d["indice"])
+        return {"ok": False, "aceitas": 0, "descartadas": descartadas, "minimo": MIN_FOTOS_ACEITAS}
 
     # Mesmo id_externo que LocalPhotoSource gera, para a próxima sincronização reconhecer as fotos.
     raiz = Path(fonte.caminho_local or settings.uploads_dir).resolve()

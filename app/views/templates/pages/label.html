@@ -65,7 +65,7 @@
 <!-- Barra de ações em lote -->
 <div class="card shadow-sm border-0 sticky-label-bar mb-3">
     <div class="card-body py-2 d-flex flex-wrap align-items-center gap-2">
-        <span class="badge text-bg-primary" id="selected-count">0 selecionados</span>
+        <span class="badge text-bg-primary" id="selected-count" aria-live="polite">0 selecionados</span>
         <button type="button" class="btn btn-sm btn-outline-secondary" onclick="selectSameSuggestion()">
             Selecionar com mesma sugestão
         </button>
@@ -75,15 +75,16 @@
 
         <div class="ms-auto d-flex flex-wrap align-items-center gap-2">
             <div class="input-group input-group-sm" style="width: auto;">
+                <label for="label-person-select" class="visually-hidden">Pessoa para os rostos selecionados</label>
                 <select id="label-person-select" class="form-select">
                     <option value="">Escolha a pessoa...</option>
                     {% for p in people %}
                     <option value="{{ p.id }}">{{ p.nome }}</option>
                     {% endfor %}
                 </select>
-                <button type="button" class="btn btn-success" onclick="batchLabel()">Atribuir</button>
-                <button type="button" class="btn btn-outline-primary" data-bs-toggle="modal" data-bs-target="#newPersonModal" title="Nova pessoa">
-                    <i class="bi bi-person-plus"></i>
+                <button type="button" class="btn btn-success" id="label-assign" onclick="batchLabel()" disabled>Atribuir</button>
+                <button type="button" class="btn btn-outline-primary" data-bs-toggle="modal" data-bs-target="#newPersonModal" aria-label="Nova pessoa">
+                    <i class="bi bi-person-plus" aria-hidden="true"></i>
                 </button>
             </div>
             <button type="button" class="btn btn-sm btn-primary" onclick="batchAcceptSuggestion()">Aceitar sugestão</button>
@@ -97,20 +98,20 @@
 </div>
 
 <!-- Modal Nova Pessoa Inline -->
-<div class="modal fade" id="newPersonModal" tabindex="-1">
+<div class="modal fade" id="newPersonModal" tabindex="-1" aria-labelledby="label-new-person-title">
     <div class="modal-dialog modal-sm">
         <div class="modal-content">
             <div class="modal-header">
-                <h6 class="modal-title">Nova pessoa</h6>
-                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                <h6 class="modal-title" id="label-new-person-title">Nova pessoa</h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
             </div>
             <div class="modal-body">
                 <div class="mb-2">
-                    <label class="form-label small">Nome</label>
-                    <input type="text" id="inline-person-name" class="form-control form-control-sm">
+                    <label for="inline-person-name" class="form-label small">Nome</label>
+                    <input type="text" id="inline-person-name" class="form-control form-control-sm" maxlength="100">
                 </div>
                 <div class="mb-2">
-                    <label class="form-label small">Tipo</label>
+                    <label for="inline-person-type" class="form-label small">Tipo</label>
                     <select id="inline-person-type" class="form-select form-select-sm">
                         <option value="morador">Morador</option>
                         <option value="visitante_frequente">Visitante frequente</option>
@@ -136,7 +137,19 @@ function getSelectedIds() {
 function updateSelectedCounter() {
     const n = document.querySelectorAll(".face-card.selected").length;
     document.getElementById("selected-count").textContent = `${n} selecionados`;
+    document.getElementById("label-assign").disabled = !n || !document.getElementById("label-person-select").value;
+    document.querySelectorAll(".face-card").forEach(card => {
+        card.setAttribute("aria-pressed", String(card.classList.contains("selected")));
+    });
 }
+
+document.getElementById("label-person-select").addEventListener("change", updateSelectedCounter);
+document.getElementById("newPersonModal").addEventListener("shown.bs.modal", () => {
+    document.getElementById("inline-person-name").focus();
+});
+document.body.addEventListener("htmx:afterSwap", event => {
+    if (event.detail.target.id === "label-grid-container") updateSelectedCounter();
+});
 
 function toggleFaceSelection(event, card) {
     const allCards = Array.from(document.querySelectorAll(".face-card"));
@@ -196,6 +209,7 @@ async function createInlinePerson() {
         const sel = document.getElementById("label-person-select");
         const opt = new Option(p.nome, p.id, true, true);
         sel.add(opt);
+        updateSelectedCounter();
         bootstrap.Modal.getInstance(document.getElementById("newPersonModal")).hide();
         document.getElementById("inline-person-name").value = "";
     } catch (err) {

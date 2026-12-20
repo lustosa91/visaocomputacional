@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime, timedelta
 from typing import Any, Optional
 
+from sqlalchemy.dialects.sqlite import insert
 from sqlmodel import Session, select
 
 from app.config import (
@@ -16,7 +18,9 @@ from app.config import (
 )
 from app.models.entities import Configuracao
 from app.services.audit_service import log_audit
-from app.timeutil import utc_now
+from app.timeutil import ensure_utc, format_br, utc_now
+
+ALERT_PAUSE_KEY = "alertas_pausados_ate"
 
 
 class ConfigValidationError(ValueError):
@@ -55,7 +59,51 @@ def get_effective_config(session: Session, settings: Settings) -> dict[str, Any]
     for row in rows:
         if row.chave in DYNAMIC_CONFIG_SPECS:
             defaults[row.chave] = parse_config_json(row.valor)
+        elif row.chave == ALERT_PAUSE_KEY:
+            value = parse_config_json(row.valor)
+            defaults[ALERT_PAUSE_KEY] = ensure_utc(datetime.fromisoformat(value)) if value else None
     return defaults
+
+
+def alert_status(cfg: dict[str, Any], timezone: str) -> dict[str, Any]:
+    until = cfg.get(ALERT_PAUSE_KEY)
+    now = utc_now()
+    if not cfg["alerts_enabled"]:
+        return {"estado": "desativados"}
+    if until and until > now:
+        return {
+            "estado": "pausados",
+            "ate": format_br(until, timezone),
+            "segundos_restantes": (until - now).total_seconds(),
+        }
+    return {"estado": "ativos"}
+
+
+def event_alerts_enabled(cfg: dict[str, Any], now: datetime) -> bool:
+    until = cfg.get(ALERT_PAUSE_KEY)
+    return bool(cfg["alerts_enabled"]) and (until is None or until <= now)
+
+
+def set_alert_pause(
+    session: Session, settings: Settings, minutes: int | None, admin_id: int
+) -> dict[str, Any]:
+    now = utc_now()
+    cfg = get_effective_config(session, settings)
+    if minutes is not None and not cfg["alerts_enabled"]:
+        raise ConfigValidationError("Ative os alertas em Configurações antes de programar uma pausa.")
+    until = now + timedelta(minutes=minutes) if minutes is not None else None
+    value = json.dumps(until.isoformat() if until else None)
+    stmt = insert(Configuracao).values(chave=ALERT_PAUSE_KEY, valor=value, atualizado_em=now)
+    session.execute(stmt.on_conflict_do_update(
+        index_elements=["chave"], set_={"valor": value, "atualizado_em": now}
+    ))
+    log_audit(
+        session, acao="pausar_alertas" if until else "retomar_alertas",
+        usuario_id=admin_id, detalhe={"minutos": minutes},
+    )
+    session.commit()
+    cfg[ALERT_PAUSE_KEY] = until
+    return alert_status(cfg, settings.timezone)
 
 
 def update_dynamic_config(

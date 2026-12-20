@@ -1,0 +1,10 @@
+{% macro replacement(sources, field_id) %}
+{% set active = sources|selectattr('ativo')|rejectattr('tipo', 'equalto', 'upload')|list %}
+{% if active %}
+<label for="{{ field_id }}" class="form-label small mt-2 mb-1">Ao adicionar</label>
+<select id="{{ field_id }}" class="form-select form-select-sm mb-2">
+    <option value="">Manter as fontes atuais</option>
+    {% for s in active %}<option value="{{ s.id }}">Substituir {{ s.nome }}</option>{% endfor %}
+</select>
+{% endif %}
+{% endmacro %}

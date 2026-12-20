@@ -254,6 +254,36 @@ def test_api_analisar_e_concluir(app_client):
     assert r.status_code == 404
 
 
+def test_novo_cadastro_so_grava_pessoa_com_fotos_distintas_suficientes(app_client):
+    client, settings, engine = app_client
+    _usar_engine(client, settings, engine, _EngineRoteiro({}))
+    csrf = _login(client)
+    headers = {"X-CSRF-Token": csrf}
+    repeated = client.post(
+        "/api/cadastro-guiado/concluir",
+        data={"nome": "Pessoa de teste", "angulos": ["frente"] * 5},
+        files=[("arquivos", (f"f{i}.png", _png(1), "image/png")) for i in range(5)],
+        headers=headers,
+    )
+    assert repeated.status_code == 200, repeated.text
+    assert repeated.json()["ok"] is False
+    assert not list(settings.uploads_dir.rglob("*.png"))
+    with Session(engine) as session:
+        assert session.exec(select(Pessoa)).all() == []
+
+    photos = _fotos_ok()
+    accepted = client.post(
+        "/api/cadastro-guiado/concluir",
+        data={"nome": "Pessoa de teste", "angulos": [angle for angle, _ in photos]},
+        files=[("arquivos", (f"f{i}.png", image, "image/png")) for i, (_, image) in enumerate(photos)],
+        headers=headers,
+    )
+    assert accepted.status_code == 200, accepted.text
+    assert accepted.json()["aceitas"] == 11
+    with Session(engine) as session:
+        assert session.get(Pessoa, accepted.json()["pessoa_id"]).nome == "Pessoa de teste"
+
+
 def test_api_exige_admin_e_csrf(app_client):
     client, settings, engine = app_client
     _usar_engine(client, settings, engine, _EngineRoteiro({}))

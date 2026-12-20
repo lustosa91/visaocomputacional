@@ -25,6 +25,7 @@ from app.services.events_service import (
     review_event,
     review_events_batch,
 )
+from app.services.people_service import create_person
 
 router = APIRouter(prefix="/api/eventos", tags=["eventos"])
 
@@ -115,8 +116,27 @@ def api_review_event(
     admin: Usuario = Depends(require_admin),
     session: Session = Depends(get_session),
 ) -> dict:
-    ev = review_event(session, evento_id=evento_id, pessoa_id=payload.pessoa_id, admin_id=admin.id)
+    pessoa_id = payload.pessoa_id
+    if payload.nova_pessoa is not None:
+        if pessoa_id is not None:
+            raise HTTPException(status_code=422, detail="Escolha uma pessoa ou cadastre uma nova.")
+        if session.get(Evento, evento_id) is None:
+            raise HTTPException(status_code=404, detail="Evento não encontrado.")
+        person = create_person(
+            session,
+            payload.nova_pessoa.nome,
+            payload.nova_pessoa.tipo,
+            admin_id=admin.id,
+            commit=False,
+        )
+        pessoa_id = person.id
+    ev = review_event(session, evento_id=evento_id, pessoa_id=pessoa_id, admin_id=admin.id)
     eval_svc = getattr(request.app.state, "eval_service", None)
     if eval_svc is not None:
         eval_svc.schedule_debounced()
-    return {"status": "ok", "evento_id": ev.id, "revisado": ev.revisado, "pessoa_id": ev.pessoa_id}
+    result = {"status": "ok", "evento_id": ev.id, "revisado": ev.revisado, "pessoa_id": ev.pessoa_id}
+    if payload.nova_pessoa is not None:
+        detail = get_event_detail(session, ev.id)
+        result["pessoa_nome"] = detail["pessoa_nome"]
+        result["recorte_vinculado"] = detail["rosto_id"] is not None
+    return result

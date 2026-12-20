@@ -38,6 +38,8 @@ def process_uploaded_bytes(
     files_payload: list[tuple[str, bytes]],
     settings: Settings,
     session: Session,
+    *,
+    min_accepted: int = 1,
 ) -> dict:
     """Valida limites, formato via Pillow e duplicidade por sha256; grava UUID em uploads/AAAA/MM/."""
     if len(files_payload) > settings.upload_max_files:
@@ -50,6 +52,7 @@ def process_uploaded_bytes(
     accepted_names: list[str] = []
     duplicates: list[str] = []
     rejected: list[dict[str, str]] = []
+    pending: list[tuple[str, Path, bytes]] = []
 
     existing_hashes = set(
         session.exec(
@@ -100,13 +103,18 @@ def process_uploaded_bytes(
 
         batch_hashes.add(digest)
         target_path = dest_dir / f"{uuid.uuid4()}{ext}"
-        target_path.write_bytes(raw_bytes)
-        accepted_paths.append(target_path)
-        accepted_names.append(orig_name)
+        pending.append((orig_name, target_path, raw_bytes))
+
+    if len(pending) >= min_accepted:
+        for orig_name, target_path, raw_bytes in pending:
+            target_path.write_bytes(raw_bytes)
+            accepted_paths.append(target_path)
+            accepted_names.append(orig_name)
 
     return {
         "accepted_paths": accepted_paths,
         "accepted_names": accepted_names,
         "duplicates": duplicates,
         "rejected": rejected,
+        "valid_names": [name for name, _, _ in pending],
     }

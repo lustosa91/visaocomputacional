@@ -1,22 +1,41 @@
+<div class="d-grid gap-2 p-2 border-bottom">
+    {% if ultimo_alerta %}
+    <a href="/eventos/{{ ultimo_alerta.id }}?voltar=/" class="btn btn-outline-danger text-start">
+        <strong>Último alerta de desconhecido</strong>
+        <small class="d-block">{{ ultimo_alerta.camera_nome }} · {{ ultimo_alerta.ocorrido_em|format_br(tz) }}</small>
+    </a>
+    {% else %}
+    <p class="small text-secondary mb-0">Nenhum alerta de desconhecido registrado.</p>
+    {% endif %}
+    {% if events %}
+    <a href="/eventos/{{ events[0].id }}?voltar=/" class="btn btn-light text-start border text-break">
+        <strong>Última passagem</strong>
+        <span class="d-block">{{ events[0].pessoa_nome or 'Desconhecido' }} · {{ events[0].ocorrido_em|format_br(tz) }}</span>
+    </a>
+    {% endif %}
+</div>
 {% if not events %}
 <p class="text-muted small text-center my-3">Nenhum evento registrado ainda.</p>
-{% else %}
+{% elif events|length > 1 %}
+<details class="px-2 py-1">
+<summary class="small">Outras passagens recentes</summary>
 <div class="list-group list-group-flush">
-    {% for ev in events %}
-    <a href="/eventos/{{ ev.id }}" class="list-group-item list-group-item-action d-flex align-items-center gap-2 px-2">
+    {% for ev in events[1:] %}
+    <a href="/eventos/{{ ev.id }}?voltar=/" class="list-group-item list-group-item-action d-flex align-items-center gap-2 px-2">
         {% if ev.rosto_id %}
         <img src="/api/rostos/{{ ev.rosto_id }}/recorte" alt="Rosto" class="rounded" style="width:44px;height:44px;object-fit:cover;">
         {% endif %}
         <div class="flex-grow-1 min-w-0">
-            <div class="d-flex justify-content-between align-items-center">
-                <span class="badge {% if ev.tipo == 'desconhecido' %}text-bg-danger{% else %}text-bg-success{% endif %}">
+            <div class="d-flex flex-wrap align-items-center gap-1">
+                <span class="small fw-semibold text-break">
                     {{ ev.pessoa_nome or 'Desconhecido' }}
                 </span>
-                <small class="text-muted">{{ ev.modo }}</small>
+                {% if ev.alerta_enviado %}<span class="badge text-bg-danger">Gerou alerta</span>{% endif %}
             </div>
-            <small class="text-muted d-block text-truncate">{{ ev.camera_nome }} · {{ ev.ocorrido_em|format_br(tz) }}</small>
+            <small class="text-muted d-block text-break">{{ ev.camera_nome }} · {{ ev.ocorrido_em|format_br(tz) }}</small>
         </div>
     </a>
     {% endfor %}
 </div>
+</details>
 {% endif %}

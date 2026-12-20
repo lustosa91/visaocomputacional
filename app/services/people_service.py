@@ -60,6 +60,8 @@ def create_person(
     tipo: str,
     observacao: str | None = None,
     admin_id: int | None = None,
+    *,
+    commit: bool = True,
 ) -> Pessoa:
     cleaned = " ".join(nome.strip().split())
     if not cleaned:
@@ -88,8 +90,9 @@ def create_person(
         usuario_id=admin_id,
         detalhe={"pessoa_id": person.id, "nome": person.nome, "tipo": person.tipo},
     )
-    session.commit()
-    session.refresh(person)
+    if commit:
+        session.commit()
+        session.refresh(person)
     return person
 
 

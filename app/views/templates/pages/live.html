@@ -3,11 +3,41 @@
 
 {% block content %}
 <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
-    <h4 class="mb-0"><i class="bi bi-grid-fill text-primary me-2"></i>Câmeras ao vivo</h4>
+    <div>
+        <h1 class="h4 mb-1"><i class="bi bi-grid-fill text-primary me-2" aria-hidden="true"></i>Câmeras ao vivo</h1>
+        <span class="small text-secondary" id="live-camera-summary" role="status">
+            {% if cam_counts.total %}{{ cam_counts.online }}/{{ cam_counts.total }} online{% if cam_counts.offline %} · {{ cam_counts.offline }} offline{% endif %}{% else %}Nenhuma câmera disponível{% endif %}
+        </span>
+    </div>
     <div class="btn-group btn-group-sm d-none d-xl-inline-flex" role="group" aria-label="Colunas na grade">
         <button type="button" class="btn btn-outline-secondary" data-grid-cols="1">1 col</button>
         <button type="button" class="btn btn-outline-secondary" data-grid-cols="2">2 col</button>
         <button type="button" class="btn btn-outline-secondary" data-grid-cols="3">3 col</button>
+    </div>
+</div>
+
+<div id="live-alert-panel" class="card border-0 shadow-sm mb-3" data-initial-state="{{ alert_status|tojson|forceescape }}" data-gallery-ready="{{ 'true' if has_min_gallery else 'false' }}">
+    <div class="card-body d-flex flex-wrap align-items-center justify-content-between gap-2">
+        <div id="live-alert-status" class="fw-semibold" role="status">
+            {% if alert_status.estado == 'pausados' %}Alertas pausados até {{ alert_status.ate }}
+            {% elif alert_status.estado == 'desativados' %}Alertas desativados
+            {% elif not has_min_gallery %}Alertas aguardando cadastro de rostos
+            {% else %}Alertas ativos{% endif %}
+        </div>
+        {% if user.papel == 'admin' %}
+        <details id="alert-pause-picker" {% if alert_status.estado != 'ativos' %}hidden{% endif %}>
+            <summary class="btn btn-outline-primary">Pausar alertas</summary>
+            <p class="small text-secondary mt-2 mb-1">A pausa afeta os alertas de desconhecidos. As câmeras continuam registrando eventos.</p>
+            <div class="d-flex flex-wrap gap-2 mt-2" aria-label="Duração da pausa">
+                {% for minutes, label in [(15, '15 min'), (30, '30 min'), (60, '1 hora'), (120, '2 horas'), (240, '4 horas')] %}
+                <button type="button" class="btn btn-sm btn-outline-primary" data-pause-minutes="{{ minutes }}">{{ label }}</button>
+                {% endfor %}
+            </div>
+        </details>
+        <button type="button" class="btn btn-sm btn-primary" id="resume-alerts" {% if alert_status.estado != 'pausados' %}hidden{% endif %}>Retomar agora</button>
+        <a href="/admin/config?tab=alertas" id="alert-settings" class="btn btn-sm btn-outline-secondary" {% if alert_status.estado != 'desativados' %}hidden{% endif %}>Configurar alertas</a>
+        {% endif %}
+        <p id="pause-error" class="text-danger small w-100 mb-0" role="alert" hidden></p>
     </div>
 </div>
 
@@ -19,13 +49,16 @@
         Os alertas de desconhecido ficam suspensos até existir pelo menos uma pessoa com 3 ou mais rostos rotulados.
     </div>
     {% if user.papel == 'admin' %}
-    <a href="/admin/rotular" class="btn btn-sm btn-warning">Ir para Rotular</a>
+    <div class="d-flex flex-wrap gap-2">
+        <a href="/admin/cadastrar-pessoa" class="btn btn-sm btn-warning">Cadastrar pessoa</a>
+        <a href="/admin/enviar" class="btn btn-sm btn-outline-secondary">Enviar fotos</a>
+    </div>
     {% endif %}
 </div>
 {% endif %}
 
 <div class="row g-3">
-    <div class="col-12 col-xl-9">
+    <div class="col-12 col-xl-8 order-2 order-xl-1">
         {% if not cameras %}
         <div class="alert alert-light border text-center py-4">
             Nenhuma câmera cadastrada ou liberada.
@@ -38,23 +71,23 @@
             {% for c in cameras %}
             <div class="col">
                 <div class="card shadow-sm border-0 h-100" data-cam-card="{{ c.id }}">
-                    <div class="card-header bg-white d-flex justify-content-between align-items-center py-2">
-                        <strong class="text-truncate">{{ c.nome }}</strong>
-                        <div class="d-flex gap-1">
+                    <div class="card-header bg-white d-flex flex-wrap justify-content-between align-items-center gap-1 py-2">
+                        <strong class="text-break">{{ c.nome }}</strong>
+                        <div class="d-flex flex-wrap gap-1">
                             <span class="badge {% if c.status == 'online' %}text-bg-success{% elif c.status == 'reconectando' %}text-bg-warning{% else %}text-bg-danger{% endif %}" data-cam-status-badge>{{ c.status }}</span>
                             <span class="badge {% if c.modo == 'noite' %}text-bg-dark{% else %}text-bg-warning{% endif %}" data-cam-mode-badge>{{ 'Noite' if c.modo == 'noite' else 'Dia' }}</span>
                             <span class="badge {% if c.analisando %}text-bg-primary{% else %}text-bg-secondary{% endif %}" data-cam-analyzing-badge>{{ 'Analisando' if c.analisando else 'Em espera' }}</span>
                         </div>
                     </div>
-                    <div class="card-body p-2 bg-dark text-center position-relative" style="cursor:pointer; min-height: 180px;"
-                         data-zoom-cam-id="{{ c.id }}" data-zoom-cam-name="{{ c.nome }}">
+                    <button type="button" class="card-body camera-preview p-2 bg-dark text-center position-relative border-0"
+                         data-zoom-cam-id="{{ c.id }}" data-zoom-cam-name="{{ c.nome }}" aria-label="Ampliar câmera {{ c.nome }}">
                         <img data-cam-snapshot="{{ c.id }}" alt="{{ c.nome }}" class="img-fluid rounded d-none" style="max-height: 260px; width: 100%; object-fit: cover;">
-                        <div data-cam-offline class="text-white-50 py-5 small">
+                        <span data-cam-offline class="d-block text-white-50 py-5 small">
                             <i class="bi bi-camera-video-off fs-3 d-block mb-1"></i>
                             Sem imagem no momento
                             {% if c.ultimo_quadro_em %}<br><small>Último quadro: {{ c.ultimo_quadro_em }}</small>{% endif %}
-                        </div>
-                    </div>
+                        </span>
+                    </button>
                 </div>
             </div>
             {% endfor %}
@@ -62,7 +95,7 @@
         {% endif %}
     </div>
 
-    <div class="col-12 col-xl-3">
+    <div class="col-12 col-xl-4 order-1 order-xl-2">
         <div class="card shadow-sm border-0 h-100">
             <div class="card-header bg-white d-flex justify-content-between align-items-center">
                 <span class="fw-semibold">Últimos eventos</span>
@@ -76,12 +109,12 @@
 </div>
 
 <!-- Modal Visão Ampliada (MJPEG) -->
-<div class="modal fade" id="cameraZoomModal" tabindex="-1">
+<div class="modal fade" id="cameraZoomModal" tabindex="-1" aria-labelledby="cameraZoomTitle">
     <div class="modal-dialog modal-xl modal-dialog-centered">
         <div class="modal-content bg-dark text-white">
             <div class="modal-header border-secondary">
                 <h5 class="modal-title" id="cameraZoomTitle">Câmera</h5>
-                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Fechar"></button>
             </div>
             <div class="modal-body text-center p-2">
                 <img id="cameraZoomStream" src="" alt="Stream MJPEG" class="img-fluid rounded" style="max-height: 75vh;">
@@ -96,4 +129,5 @@
 
 {% block scripts_extra %}
 <script src="/static/js/camera-grid.js"></script>
+<script src="/static/js/live-alerts.js"></script>
 {% endblock %}

@@ -17,7 +17,7 @@ from app.cameras.capture import CameraCaptureThread
 from app.config import Settings
 from app.imageio import crop_with_margin, write_image
 from app.models.entities import Evento, Rosto, embedding_to_bytes
-from app.services.config_service import get_effective_config
+from app.services.config_service import event_alerts_enabled, get_effective_config
 from app.timeutil import local_date_parts, utc_now
 from app.vision.annotate import draw_annotations
 from app.vision.face_engine import FaceEngineProtocol, InsightFaceEngine
@@ -131,6 +131,10 @@ class InferenceWorker(threading.Thread):
             logger.error("Não foi possível gravar o recorte do rosto: %s", exc)
 
         with Session(self.engine) as session:
+            should_notify = ev.should_notify
+            if should_notify:
+                # Confere a pausa no banco antes do disparo, mesmo entre consultas do laço.
+                should_notify = event_alerts_enabled(get_effective_config(session, self.settings), utc_now())
             db_evento = Evento(
                 uuid=event_uuid,
                 tipo=ev.tipo,
@@ -141,7 +145,7 @@ class InferenceWorker(threading.Thread):
                 modo=ev.modo,
                 snapshot_path=str(snapshot_path),
                 ocorrido_em=now_utc,
-                alerta_enviado=ev.should_notify,
+                alerta_enviado=should_notify,
                 revisado=False,
             )
             session.add(db_evento)
@@ -187,7 +191,7 @@ class InferenceWorker(threading.Thread):
                 "camera_nome": cap.camera_name,
                 "camera": cap.camera_name,
                 "ocorrido_em": db_evento.ocorrido_em.isoformat(),
-                "should_notify": ev.should_notify,
+                "should_notify": should_notify,
                 "snapshot_path": str(snapshot_path),
             }
 
@@ -343,7 +347,7 @@ class InferenceWorker(threading.Thread):
                         dyn_cfg.get("agenda_alertas_global") or dyn_cfg.get("alert_schedule") or ""
                     )
                     cam_sched = cap.agenda_alertas if cap.agenda_alertas is not None else global_sched
-                    alerts_on = bool(dyn_cfg["alerts_enabled"]) and cap.alertas_ativos
+                    alerts_on = cap.alertas_ativos and event_alerts_enabled(dyn_cfg, utc_now())
 
                     events, anns = tracker.process_detections(
                         faces=filtered_faces,

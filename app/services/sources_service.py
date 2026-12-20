@@ -37,6 +37,7 @@ def create_source(
     url_ou_id: str | None = None,
     caminho: str | None = None,
     nome: str | None = None,
+    substituir_fonte_id: int | None = None,
 ) -> FonteFotos:
     if tipo == "drive":
         if not url_ou_id:
@@ -103,13 +104,19 @@ def create_source(
     else:
         raise HTTPException(status_code=400, detail="Tipo de fonte não suportado para criação.")
 
+    if substituir_fonte_id is not None:
+        anterior = session.get(FonteFotos, substituir_fonte_id)
+        if anterior is None or anterior.tipo not in {"local", "drive"} or not anterior.ativo:
+            raise HTTPException(status_code=409, detail="A fonte anterior não está ativa. Atualize a página.")
+        anterior.ativo = False
+        session.add(anterior)
     session.add(fonte)
     session.flush()
     log_audit(
         session,
         acao="criar_fonte",
         usuario_id=admin_id,
-        detalhe={"fonte_id": fonte.id, "tipo": fonte.tipo, "nome": fonte.nome},
+        detalhe={"fonte_id": fonte.id, "tipo": fonte.tipo, "nome": fonte.nome, "substituiu": substituir_fonte_id},
     )
     session.commit()
     session.refresh(fonte)
@@ -122,10 +129,24 @@ def update_source(
     admin_id: int,
     ativo: bool | None = None,
     nome: str | None = None,
+    substituir_fonte_id: int | None = None,
 ) -> FonteFotos:
     fonte = session.get(FonteFotos, fonte_id)
     if fonte is None:
         raise HTTPException(status_code=404, detail="Fonte não encontrada.")
+
+    if substituir_fonte_id is not None:
+        anterior = session.get(FonteFotos, substituir_fonte_id)
+        if (
+            anterior is None or anterior.id == fonte.id
+            or anterior.tipo not in {"local", "drive"} or fonte.tipo not in {"local", "drive"}
+            or ativo is not True
+        ):
+            raise HTTPException(status_code=400, detail="Escolha duas fontes de fotos diferentes para a troca.")
+        if not anterior.ativo and not fonte.ativo:
+            raise HTTPException(status_code=409, detail="A fonte anterior já foi desativada. Atualize a página.")
+        anterior.ativo = False
+        session.add(anterior)
 
     if ativo is not None:
         fonte.ativo = ativo
@@ -137,7 +158,7 @@ def update_source(
         session,
         acao="editar_fonte",
         usuario_id=admin_id,
-        detalhe={"fonte_id": fonte.id, "ativo": fonte.ativo},
+        detalhe={"fonte_id": fonte.id, "ativo": fonte.ativo, "substituiu": substituir_fonte_id},
     )
     session.commit()
     session.refresh(fonte)

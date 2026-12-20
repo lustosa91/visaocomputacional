@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from typing import Optional
+from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from sqlmodel import Session
@@ -18,6 +18,7 @@ from app.services.enrollment_service import (
     analisar_quadro,
     concluir_cadastro,
 )
+from app.services.people_service import create_person
 from app.sources.sync import SyncInProgressError
 from app.vision.pose import ALVOS
 
@@ -58,12 +59,18 @@ async def api_analisar(
 @router.post("/concluir")
 async def api_concluir(
     request: Request,
-    pessoa_id: int = Form(...),
     arquivos: list[UploadFile] = File(...),
     angulos: list[str] = Form(...),
+    pessoa_id: int | None = Form(default=None, gt=0),
+    nome: str | None = Form(default=None, max_length=100),
+    tipo: Literal["morador", "visitante_frequente"] = Form(default="morador"),
     _: None = Depends(verify_csrf),
     admin: Usuario = Depends(require_admin),
 ) -> dict:
+    if pessoa_id is None and not (nome and nome.strip()):
+        raise HTTPException(status_code=422, detail="Informe o nome da pessoa.")
+    if pessoa_id is not None and nome is not None:
+        raise HTTPException(status_code=422, detail="Escolha uma pessoa ou cadastre uma nova.")
     if len(arquivos) != len(angulos):
         raise HTTPException(status_code=400, detail="Cada foto precisa do seu ângulo.")
     if len(arquivos) > MAX_FOTOS:
@@ -87,7 +94,15 @@ async def api_concluir(
         def _exec() -> dict:
             with Session(engine) as sess:
                 with rec.engine_exclusivo() as face_engine:
-                    return concluir_cadastro(sess, settings, face_engine, pessoa_id, admin.id, fotos)
+                    target_id = pessoa_id
+                    if target_id is None:
+                        target_id = create_person(
+                            sess, nome or "", tipo, admin_id=admin.id, commit=False
+                        ).id
+                    result = concluir_cadastro(sess, settings, face_engine, target_id, admin.id, fotos)
+                    if result["ok"]:
+                        result["pessoa_id"] = target_id
+                    return result
 
         if sync_svc is not None:
             with sync_svc.exclusive_write_lock(blocking=False):

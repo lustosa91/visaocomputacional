@@ -61,9 +61,11 @@
                 }
                 soundEnabled = !soundEnabled;
                 document.querySelectorAll("[data-sound-toggle]").forEach((b) => {
+                    b.setAttribute("aria-pressed", String(soundEnabled));
+                    const iconOnly = b.hasAttribute("aria-label");
                     b.innerHTML = soundEnabled
-                        ? '<i class="bi bi-volume-up-fill"></i> Som ativo'
-                        : '<i class="bi bi-volume-mute"></i> Ativar som';
+                        ? '<i class="bi bi-volume-up-fill" aria-hidden="true"></i>' + (iconOnly ? "" : " Som desta aba ativo")
+                        : '<i class="bi bi-volume-mute" aria-hidden="true"></i>' + (iconOnly ? "" : " Ativar som desta aba");
                     b.classList.toggle("btn-success", soundEnabled);
                     b.classList.toggle("btn-outline-light", !soundEnabled);
                 });

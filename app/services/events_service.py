@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import Any, Optional
 
 from fastapi import HTTPException
-from sqlmodel import Session, select
+from sqlmodel import Session, func, select
 
 from app.models.entities import Camera, Evento, Pessoa, Rosto
 from app.services.audit_service import log_audit
@@ -26,6 +26,9 @@ def list_events(
     allowed_camera_ids: Optional[set[int]] = None,
     page: int = 1,
     page_size: int = 50,
+    *,
+    antes_de: datetime | None = None,
+    alerta_enviado: bool | None = None,
 ) -> dict[str, Any]:
     page = max(1, page)
     page_size = max(1, min(200, page_size))
@@ -53,19 +56,32 @@ def list_events(
         stmt = stmt.where(Evento.ocorrido_em >= ensure_utc(de))
     if ate is not None:
         stmt = stmt.where(Evento.ocorrido_em <= ensure_utc(ate))
+    if antes_de is not None:
+        stmt = stmt.where(Evento.ocorrido_em < ensure_utc(antes_de))
+    if alerta_enviado is not None:
+        stmt = stmt.where(Evento.alerta_enviado == alerta_enviado)
 
-    stmt = stmt.order_by(Evento.ocorrido_em.desc())
-    all_events = list(session.exec(stmt).all())
-    total = len(all_events)
-    start = (page - 1) * page_size
-    sliced = all_events[start : start + page_size]
+    total = session.exec(select(func.count()).select_from(stmt.subquery())).one()
+    sliced = session.exec(
+        stmt.order_by(Evento.ocorrido_em.desc(), Evento.id.desc())
+        .offset((page - 1) * page_size).limit(page_size)
+    ).all()
+    if not sliced:
+        return {"items": [], "total": total, "page": page, "page_size": page_size}
 
     people_map = {p.id: p.nome for p in session.exec(select(Pessoa)).all()}
     cam_map = {c.id: c.nome for c in session.exec(select(Camera)).all()}
+    faces = session.exec(
+        select(Rosto.id, Rosto.evento_id)
+        .where(Rosto.evento_id.in_([ev.id for ev in sliced]))
+        .order_by(Rosto.id)
+    ).all()
+    first_face_ids: dict[int, int] = {}
+    for rosto_id, evento_id in faces:
+        first_face_ids.setdefault(evento_id, rosto_id)
 
     items = []
     for ev in sliced:
-        rosto = session.exec(select(Rosto).where(Rosto.evento_id == ev.id)).first()
         items.append(
             {
                 "id": ev.id,
@@ -73,13 +89,14 @@ def list_events(
                 "tipo": ev.tipo,
                 "pessoa_id": ev.pessoa_id,
                 "pessoa_nome": people_map.get(ev.pessoa_id) if ev.pessoa_id else None,
+                "pessoa_prevista_nome": people_map.get(ev.pessoa_prevista_id),
                 "score": round(ev.score, 3) if ev.score is not None else None,
                 "camera_id": ev.camera_id,
                 "camera": cam_map.get(ev.camera_id, f"Câmera #{ev.camera_id}"),
                 "camera_nome": cam_map.get(ev.camera_id, f"Câmera #{ev.camera_id}"),
                 "modo": ev.modo,
                 "snapshot_disponivel": bool(ev.snapshot_path),
-                "rosto_id": rosto.id if rosto else None,
+                "rosto_id": first_face_ids.get(ev.id),
                 "ocorrido_em": ev.ocorrido_em,
                 "alerta_enviado": ev.alerta_enviado,
                 "revisado": ev.revisado,
@@ -103,6 +120,7 @@ def get_event_detail(
 
     rosto = session.exec(select(Rosto).where(Rosto.evento_id == ev.id)).first()
     pessoa = session.get(Pessoa, ev.pessoa_id) if ev.pessoa_id else None
+    prevista = session.get(Pessoa, ev.pessoa_prevista_id) if ev.pessoa_prevista_id else None
     cam = session.get(Camera, ev.camera_id)
     cam_name = cam.nome if cam else f"Câmera #{ev.camera_id}"
 
@@ -112,6 +130,7 @@ def get_event_detail(
         "tipo": ev.tipo,
         "pessoa_id": ev.pessoa_id,
         "pessoa_nome": pessoa.nome if pessoa else None,
+        "pessoa_prevista_nome": prevista.nome if prevista else None,
         "score": round(ev.score, 3) if ev.score is not None else None,
         "camera_id": ev.camera_id,
         "camera": cam_name,

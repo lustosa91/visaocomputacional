@@ -57,10 +57,17 @@ def ui_recent_events(
         page=1,
         page_size=5,
     )
+    alerts = list_events(
+        session, camera_id=camera_id, allowed_camera_ids=allowed, alerta_enviado=True, page_size=1
+    )
     return templates.TemplateResponse(
         request,
         "partials/live_recent_events.html",
-        {"events": data["items"], "tz": request.app.state.settings.timezone},
+        {
+            "events": data["items"],
+            "ultimo_alerta": next(iter(alerts["items"]), None),
+            "tz": request.app.state.settings.timezone,
+        },
     )
 
 

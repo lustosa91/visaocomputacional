@@ -2,6 +2,9 @@
 
 :root {
     --sidebar-width: 250px;
+    --mobile-nav-height: 60px;
+    --bs-link-color-rgb: 10, 88, 202;
+    --bs-secondary-rgb: 89, 99, 109;
 }
 
 body {
@@ -28,9 +31,31 @@ body {
 
 /* Mobile Bottom Nav (< 992px) */
 @media (max-width: 991.98px) {
-    .app-main {
-        padding-bottom: 4.75rem;
+    main.app-main {
+        padding: 1rem;
+        padding-bottom: calc(var(--mobile-nav-height) + env(safe-area-inset-bottom) + 1rem);
     }
+
+    .app-main :is(.btn, .form-control, .form-select),
+    [data-sound-toggle],
+    .mobile-bottom-nav .nav-link,
+    #mobileMenu .list-group-item {
+        min-height: 44px;
+    }
+
+    .mobile-bottom-nav .nav-link,
+    [data-sound-toggle] {
+        min-width: 44px;
+    }
+
+    .app-main details > summary:not(.btn) {
+        align-content: center;
+        min-height: 44px;
+    }
+}
+
+@media (min-width: 992px) {
+    main.app-main { padding: 1.5rem; }
 }
 
 .app-sidebar .nav-link {
@@ -55,7 +80,8 @@ body {
 }
 
 .mobile-bottom-nav {
-    height: 60px;
+    min-height: calc(var(--mobile-nav-height) + env(safe-area-inset-bottom));
+    padding-bottom: env(safe-area-inset-bottom) !important;
     z-index: 1030;
 }
 
@@ -106,6 +132,64 @@ body {
     object-fit: cover;
     border-radius: 0.375rem;
 }
+
+.event-card {
+    display: flex;
+    gap: .75rem;
+    align-items: flex-start;
+}
+
+.event-card .event-thumb {
+    width: clamp(3rem, 17vw, 5.25rem);
+    height: clamp(3rem, 17vw, 5.25rem);
+    flex-shrink: 0;
+}
+
+.min-w-0 { min-width: 0; }
+.status-pending { color: #795400; }
+
+.touch-check {
+    display: inline-flex;
+    align-items: center;
+    gap: .5rem;
+    min-height: 44px;
+    cursor: pointer;
+}
+
+.event-check {
+    justify-content: center;
+    width: 44px;
+    flex-shrink: 0;
+}
+
+.event-check:focus-within, .camera-preview:focus-visible, .face-card:focus-visible {
+    outline: 3px solid #0b5ed7;
+    outline-offset: 2px;
+}
+
+#batch-person-select, #review-person-select { max-width: 100%; }
+
+#batch-review-bar.batch-selected {
+    position: sticky;
+    top: .5rem;
+    z-index: 1010;
+}
+
+@media (max-width: 991.98px) {
+    #batch-review-bar.batch-selected { top: 60px; }
+}
+
+.event-photo img { max-height: min(46vh, 420px); }
+.camera-preview { min-height: 180px; }
+#alert-pause-picker summary { display: inline-flex; align-items: center; }
+
+.app-main .btn-outline-warning {
+    --bs-btn-color: #795400;
+    --bs-btn-border-color: #946a08;
+}
+
+.app-main .btn-outline-primary { --bs-btn-color: #0a58ca; }
+.app-main .btn-outline-secondary { --bs-btn-color: #59636d; }
 
 .live-stream-img {
     width: 100%;

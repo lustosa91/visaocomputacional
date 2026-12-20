@@ -10,7 +10,7 @@
             <div class="card-body">
                 <form id="upload-form" onsubmit="submitUpload(event)">
                     <div class="mb-3">
-                        <label class="form-label">Estas fotos são de (opcional):</label>
+                        <label for="upload-person-id" class="form-label">Pessoa nas fotos (opcional)</label>
                         <select id="upload-person-id" class="form-select">
                             <option value="">Não informar (agrupar automaticamente)</option>
                             {% for p in people %}
@@ -20,7 +20,7 @@
                         <div class="form-text">Se informada, o sistema sugere esta pessoa quando houver um rosto válido na foto.</div>
                     </div>
                     <div class="mb-3">
-                        <label class="form-label">Selecione as fotos (máx. {{ max_files }} arquivos, {{ max_mb }} MB cada)</label>
+                        <label for="upload-files" class="form-label">Selecione as fotos (máx. {{ max_files }} arquivos, {{ max_mb }} MB cada)</label>
                         <input type="file" id="upload-files" class="form-control" multiple accept="image/*" required>
                     </div>
                     <button type="submit" class="btn btn-primary" id="upload-btn">
@@ -28,7 +28,7 @@
                     </button>
                 </form>
 
-                <div id="upload-feedback" class="mt-3"></div>
+                <div id="upload-feedback" class="mt-3" role="status"></div>
                 <div id="upload-progress"></div>
             </div>
         </div>
@@ -56,23 +56,10 @@
 
 {% block scripts_extra %}
 <script>
-async function abrirCadastroGuiado() {
-    let id = document.getElementById("guiado-pessoa").value;
-    if (id === "__nova__") {
-        const nome = ((await uiPerguntar("Nome da nova pessoa:", { titulo: "Nova pessoa", placeholder: "Ex.: Maria Silva", botaoOk: "Criar" })) || "").trim();
-        if (!nome) return;
-        try {
-            const p = await window.apiFetch("/api/pessoas", {
-                method: "POST",
-                body: JSON.stringify({ nome, tipo: "morador" })
-            });
-            id = p.id;
-        } catch (e) {
-            uiErro(e.message);
-            return;
-        }
-    }
-    location.href = `/admin/pessoas/${encodeURIComponent(id)}/cadastro-guiado`;
+function abrirCadastroGuiado() {
+    const id = document.getElementById("guiado-pessoa").value;
+    location.href = id === "__nova__" ? "/admin/cadastrar-pessoa"
+        : `/admin/pessoas/${encodeURIComponent(id)}/cadastro-guiado`;
 }
 
 async function submitUpload(event) {

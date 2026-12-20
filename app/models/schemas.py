@@ -165,19 +165,27 @@ class SourceCreate(BaseModel):
     url_ou_id: Optional[str] = None
     caminho: Optional[str] = None
     nome: Optional[str] = None
+    substituir_fonte_id: Optional[int] = Field(default=None, gt=0)
 
 
 class SourceUpdate(BaseModel):
     ativo: Optional[bool] = None
     nome: Optional[str] = None
+    substituir_fonte_id: Optional[int] = Field(default=None, gt=0)
 
 
 class SyncTriggerRequest(BaseModel):
     fonte_id: Optional[int] = None
 
 
+class NewEventPerson(BaseModel):
+    nome: str = Field(min_length=1, max_length=100)
+    tipo: Literal["morador", "visitante_frequente"]
+
+
 class EventReviewRequest(BaseModel):
     pessoa_id: Optional[int] = None
+    nova_pessoa: Optional[NewEventPerson] = None
 
 
 class EventBatchReviewRequest(BaseModel):

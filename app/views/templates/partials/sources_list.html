@@ -1,52 +1,53 @@
-<div class="table-responsive">
-    <table class="table table-sm align-middle mb-0">
-        <thead>
-            <tr>
-                <th>Nome</th>
-                <th>Tipo</th>
-                <th>Última sync</th>
-                <th>Status</th>
-                <th class="text-end">Ações</th>
-            </tr>
-        </thead>
-        <tbody>
-            {% for s in sources %}
-            <tr>
-                <td>
-                    <strong>{{ s.nome }}</strong>
-                    <div class="small text-muted text-truncate" style="max-width: 260px;">
-                        {{ s.caminho_local or s.folder_id }}
-                    </div>
-                    {% if s.ultimo_erro %}
-                    <div class="small text-danger">{{ s.ultimo_erro }}</div>
-                    {% endif %}
-                </td>
-                <td><span class="badge text-bg-light border">{{ s.tipo }}</span></td>
-                <td class="small">{{ s.ultima_sync_em|format_br(tz) }}</td>
-                <td>
-                    {% if s.ativo %}
-                    <span class="badge text-bg-success">Ativa</span>
-                    {% else %}
-                    <span class="badge text-bg-secondary">Inativa</span>
-                    {% endif %}
-                </td>
-                <td class="text-end">
-                    <div class="btn-group btn-group-sm">
-                        <button type="button" class="btn btn-outline-primary" onclick="triggerSync({{ s.id }})">
-                            <i class="bi bi-arrow-repeat"></i> Sincronizar
-                        </button>
-                        <button type="button" class="btn btn-outline-secondary" onclick="toggleSource({{ s.id }}, {{ 'false' if s.ativo else 'true' }})">
-                            {{ 'Desativar' if s.ativo else 'Ativar' }}
-                        </button>
-                        {% if s.tipo != 'upload' %}
-                        <button type="button" class="btn btn-outline-danger" onclick="deleteSource({{ s.id }})">
-                            <i class="bi bi-trash"></i>
-                        </button>
-                        {% endif %}
-                    </div>
-                </td>
-            </tr>
-            {% endfor %}
-        </tbody>
-    </table>
+{% set ativas = sources|selectattr('ativo')|rejectattr('tipo', 'equalto', 'upload')|list %}
+<div class="d-grid gap-2" data-source-list>
+    {% for s in sources %}
+    <section class="border rounded p-3" aria-labelledby="source-name-{{ s.id }}">
+        <div class="d-flex flex-wrap justify-content-between align-items-baseline gap-2">
+            <h3 class="h6 mb-0 text-break" id="source-name-{{ s.id }}">{{ s.nome }}</h3>
+            <span class="badge {{ 'text-bg-success' if s.ativo else 'text-bg-secondary' }}">
+                {{ 'Ativa' if s.ativo else 'Inativa' }}
+            </span>
+        </div>
+        <div class="small text-secondary text-break mt-1">
+            {{ {'drive': 'Google Drive', 'local': 'Pasta local', 'upload': 'Envio pelo navegador'}[s.tipo] }}
+            {% if s.tipo != 'upload' and (s.caminho_local or s.folder_id) %}
+            <details class="mt-1">
+                <summary>Ver pasta</summary>
+                <span class="text-break">{{ s.caminho_local or s.folder_id }}</span>
+            </details>
+            {% endif %}
+        </div>
+        {% if s.ultima_sync_em %}<p class="small text-secondary my-1">Última sincronização {{ s.ultima_sync_em|format_br(tz) }}</p>{% endif %}
+        {% if s.ultimo_erro %}<p class="small text-danger text-break my-1">{{ s.ultimo_erro }}</p>{% endif %}
+        <div class="d-flex flex-wrap gap-2 mt-2">
+            {% if s.tipo != 'upload' and not s.ativo and ativas|length == 1 %}
+            <button type="button" class="btn btn-sm btn-primary" data-switch-to="{{ s.id }}" data-switch-from="{{ ativas[0].id }}">
+                Usar no lugar de {{ ativas[0].nome }}
+            </button>
+            {% elif s.tipo != 'upload' and not s.ativo and ativas|length > 1 %}
+            <details>
+                <summary class="btn btn-sm btn-primary">Substituir uma fonte ativa</summary>
+                <div class="d-flex flex-wrap gap-2 mt-2">
+                    {% for ativa in ativas %}
+                    <button type="button" class="btn btn-sm btn-outline-primary" data-switch-to="{{ s.id }}" data-switch-from="{{ ativa.id }}">
+                        Substituir {{ ativa.nome }}
+                    </button>
+                    {% endfor %}
+                </div>
+            </details>
+            {% endif %}
+            <button type="button" class="btn btn-sm btn-outline-secondary" onclick="toggleSource({{ s.id }}, {{ 'false' if s.ativo else 'true' }})">
+                {{ 'Desativar' if s.ativo else ('Ativar também' if s.tipo != 'upload' and ativas else 'Ativar') }}
+            </button>
+            <button type="button" class="btn btn-sm btn-outline-primary" onclick="triggerSync({{ s.id }})">Sincronizar</button>
+            {% if s.tipo != 'upload' %}
+            <button type="button" class="btn btn-sm btn-outline-danger" onclick="deleteSource({{ s.id }})" aria-label="Remover {{ s.nome }}">
+                <i class="bi bi-trash" aria-hidden="true"></i> Remover
+            </button>
+            {% endif %}
+        </div>
+    </section>
+    {% else %}
+    <p class="text-secondary mb-0">Nenhuma fonte de fotos cadastrada.</p>
+    {% endfor %}
 </div>

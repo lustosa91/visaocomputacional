@@ -34,7 +34,7 @@
         });
     }
 
-    window.openCameraZoom = function (camId, camName) {
+    window.openCameraZoom = function (camId, camName, trigger = null) {
         const modalEl = document.getElementById("cameraZoomModal");
         const titleEl = document.getElementById("cameraZoomTitle");
         const imgEl = document.getElementById("cameraZoomStream");
@@ -46,7 +46,10 @@
         if (linkEl) linkEl.href = `/eventos?camera_id=${camId}`;
 
         const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
-        modal.show();
+        modal.show(trigger);
+        if (trigger) {
+            modalEl.addEventListener("hidden.bs.modal", () => trigger.focus(), {once: true});
+        }
     };
 
     document.addEventListener("DOMContentLoaded", () => {
@@ -60,7 +63,7 @@
         document.addEventListener("click", (e) => {
             const target = e.target.closest("[data-zoom-cam-id]");
             if (target) {
-                window.openCameraZoom(parseInt(target.dataset.zoomCamId, 10), target.dataset.zoomCamName || "Câmera");
+                window.openCameraZoom(parseInt(target.dataset.zoomCamId, 10), target.dataset.zoomCamName || "Câmera", target);
             }
         });
 
@@ -89,6 +92,15 @@
             if (anBadge) {
                 anBadge.textContent = d.analisando ? "Analisando" : "Em espera";
                 anBadge.className = `badge ${d.analisando ? "text-bg-primary" : "text-bg-secondary"}`;
+            }
+            const states = [...document.querySelectorAll("[data-cam-status-badge]")]
+                .map(badge => badge.textContent.trim());
+            const online = states.filter(state => state === "online").length;
+            const offline = states.filter(state => !["online", "desabilitada"].includes(state)).length;
+            const summary = document.getElementById("live-camera-summary");
+            if (summary) {
+                const text = `${online}/${states.length} online${offline ? ` · ${offline} offline` : ""}`;
+                if (summary.textContent.trim() !== text) summary.textContent = text;
             }
         });
 

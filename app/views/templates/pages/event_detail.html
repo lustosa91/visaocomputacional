@@ -1,69 +1,71 @@
 {% extends "base.html" %}
-{% block title %}Evento #{{ evento.id }} — Visão Residencial{% endblock %}
+{% block title %}Evento #{{ evento.id }} — {{ nome_sistema }}{% endblock %}
 
 {% block content %}
-<div class="mb-3">
-    <a href="/eventos" class="btn btn-sm btn-outline-secondary">
-        <i class="bi bi-arrow-left me-1"></i> Voltar para Eventos
-    </a>
+<a href="{{ back_url }}" class="btn btn-sm btn-outline-secondary mb-3">
+    <i class="bi bi-arrow-left me-1" aria-hidden="true"></i> {{ 'Voltar para Ao vivo' if back_url == '/' else 'Voltar para Eventos' }}
+</a>
+
+<div class="d-flex flex-wrap align-items-baseline justify-content-between gap-2 mb-3">
+    <div>
+        <h1 class="h4 mb-1">Evento em {{ evento.camera }}</h1>
+        <time class="text-secondary">{{ evento.ocorrido_em|format_br(tz) }}</time>
+    </div>
+    {% if evento.alerta_enviado %}<span class="badge text-bg-danger">Gerou alerta</span>{% endif %}
 </div>
 
 <div class="row g-3">
-    <div class="col-12 col-lg-8">
-        <div class="card shadow-sm border-0">
-            <div class="card-body text-center bg-dark rounded">
-                {% if evento.snapshot_disponivel %}
-                <img src="/api/eventos/{{ evento.id }}/snapshot" alt="Snapshot do evento" class="img-fluid rounded" style="max-height: 70vh;">
-                {% else %}
-                <div class="py-5 text-white-50">
-                    <i class="bi bi-image-alt fs-1 d-block mb-2"></i>
-                    Imagem expirada pela política de retenção.
-                </div>
-                {% endif %}
-            </div>
+    <div class="col-12 col-lg-7">
+        <div class="event-photo text-center bg-dark rounded p-2">
+            {% if evento.snapshot_disponivel %}
+            <img src="/api/eventos/{{ evento.id }}/snapshot" alt="Foto do evento em {{ evento.camera }}" class="img-fluid rounded">
+            {% else %}
+            <p class="text-white-50 my-4">Imagem indisponível.</p>
+            {% endif %}
         </div>
     </div>
-
-    <div class="col-12 col-lg-4">
+    <div class="col-12 col-lg-5">
         <div class="card shadow-sm border-0">
-            <div class="card-header bg-white fw-semibold">Detalhes do evento #{{ evento.id }}</div>
             <div class="card-body">
+                {% set prevista = evento.pessoa_prevista_nome or (evento.pessoa_nome if not evento.revisado else none) %}
                 <dl class="row small mb-3">
-                    <dt class="col-5 text-muted">Classificação</dt>
-                    <dd class="col-7">
-                        <span class="badge {% if evento.tipo == 'desconhecido' %}text-bg-danger{% else %}text-bg-success{% endif %}">
-                            {{ evento.pessoa_nome or evento.tipo|capitalize }}
-                        </span>
-                    </dd>
-                    <dt class="col-5 text-muted">Data / Hora</dt>
-                    <dd class="col-7">{{ evento.ocorrido_em|format_br(tz) }}</dd>
-                    <dt class="col-5 text-muted">Modo</dt>
-                    <dd class="col-7">{{ evento.modo|capitalize }}</dd>
-                    <dt class="col-5 text-muted">Câmera</dt>
-                    <dd class="col-7">{{ evento.camera }}</dd>
-                    <dt class="col-5 text-muted">Score</dt>
-                    <dd class="col-7">{{ evento.score if evento.score is not none else '—' }}</dd>
-                    <dt class="col-5 text-muted">Revisado</dt>
-                    <dd class="col-7">{% if evento.revisado %}Sim ({{ evento.revisado_em|format_br(tz) }}){% else %}Não{% endif %}</dd>
+                    <dt class="col-5">Classificação original</dt>
+                    <dd class="col-7">{{ prevista or evento.tipo|capitalize }}</dd>
+                    <dt class="col-5">Identidade revisada</dt>
+                    <dd class="col-7 text-break" id="reviewed-identity">{{ (evento.pessoa_nome or 'Desconhecido') if evento.revisado else 'Aguardando revisão' }}</dd>
+                    <dt class="col-5">Modo</dt>
+                    <dd class="col-7 mb-0">{{ evento.modo|capitalize }}</dd>
                 </dl>
 
                 {% if user.papel == 'admin' %}
                 <hr>
-                <h6 class="small fw-semibold mb-2">Revisão (admin)</h6>
-                <div id="review-feedback" class="mb-2"></div>
-                <div class="d-grid gap-2">
-                    <div class="input-group input-group-sm">
-                        <select id="review-person-select" class="form-select">
+                <h2 class="h6">Revisar identificação</h2>
+                <div id="review-feedback" role="status"></div>
+                <form id="existing-review" class="mb-2">
+                    <label for="review-person-select" class="form-label small">Pessoa cadastrada</label>
+                    <div class="d-flex flex-wrap gap-2">
+                        <select id="review-person-select" class="form-select flex-grow-1 w-auto" required>
+                            <option value="">Escolha uma pessoa</option>
                             {% for p in people %}
-                            <option value="{{ p.id }}" {% if evento.pessoa_id == p.id %}selected{% endif %}>É {{ p.nome }}</option>
+                            <option value="{{ p.id }}" {% if evento.pessoa_id == p.id %}selected{% endif %}>{{ p.nome }}</option>
                             {% endfor %}
                         </select>
-                        <button type="button" class="btn btn-success" onclick="submitEventReview(true)">Confirmar pessoa</button>
+                        <button type="submit" class="btn btn-success" {% if not evento.pessoa_id %}disabled{% endif %}>Confirmar pessoa</button>
                     </div>
-                    <button type="button" class="btn btn-sm btn-outline-danger" onclick="submitEventReview(false)">
-                        Desconhecido mesmo (não é ninguém da casa)
-                    </button>
+                </form>
+                <div class="d-flex flex-wrap gap-2" id="event-review-actions">
+                    <button type="button" class="btn btn-outline-danger" id="review-unknown">Marcar como desconhecido</button>
+                    <button type="button" class="btn btn-outline-primary" data-new-person-type="morador">Novo morador</button>
+                    <button type="button" class="btn btn-outline-primary" data-new-person-type="visitante_frequente">Novo visitante</button>
                 </div>
+                <form id="new-event-person" class="d-none pt-3" autocomplete="off">
+                    <label for="new-event-person-name" class="form-label fw-semibold" id="new-event-person-label">Nome da pessoa</label>
+                    <input id="new-event-person-name" class="form-control mb-2" maxlength="100" required>
+                    <div class="d-flex flex-wrap gap-2">
+                        <button type="submit" class="btn btn-primary">Salvar e vincular</button>
+                        <button type="button" class="btn btn-outline-secondary" id="cancel-new-event-person">Cancelar</button>
+                    </div>
+                </form>
                 {% endif %}
             </div>
         </div>
@@ -72,24 +74,82 @@
 {% endblock %}
 
 {% block scripts_extra %}
+{% if user.papel == 'admin' %}
 <script>
-async function submitEventReview(isPerson) {
-    const sel = document.getElementById("review-person-select");
-    const pessoaId = isPerson && sel && sel.value ? parseInt(sel.value, 10) : null;
-    const fb = document.getElementById("review-feedback");
-    try {
-        await window.apiFetch("/api/eventos/{{ evento.id }}/revisar", {
-            method: "POST",
-            body: JSON.stringify({ pessoa_id: pessoaId })
+(() => {
+    const existing = document.getElementById("existing-review");
+    const select = document.getElementById("review-person-select");
+    const confirmPerson = existing.querySelector('[type="submit"]');
+    const form = document.getElementById("new-event-person");
+    const nameField = document.getElementById("new-event-person-name");
+    const feedback = document.getElementById("review-feedback");
+    const identity = document.getElementById("reviewed-identity");
+    const buttons = document.querySelectorAll("#event-review-actions button, #new-event-person button");
+    let newPersonType = null;
+    let opener = null;
+
+    select.addEventListener("change", () => confirmPerson.disabled = !select.value);
+    confirmPerson.disabled = !select.value;
+    document.querySelectorAll("[data-new-person-type]").forEach(button => {
+        button.addEventListener("click", () => {
+            opener = button;
+            newPersonType = button.dataset.newPersonType;
+            document.getElementById("new-event-person-label").textContent =
+                newPersonType === "morador" ? "Nome do novo morador" : "Nome do novo visitante";
+            form.classList.remove("d-none");
+            nameField.focus();
         });
-        fb.innerHTML = '<div class="alert alert-success py-1 small mb-0">Revisão salva! Recarregando...</div>';
-        setTimeout(() => location.reload(), 600);
-    } catch (err) {
-        const div = document.createElement("div");
-        div.className = "alert alert-danger py-1 small mb-0";
-        div.textContent = err.message;
-        fb.replaceChildren(div);
+    });
+    function closeNewPerson() {
+        form.reset();
+        form.classList.add("d-none");
+        opener?.focus();
     }
-}
+    document.getElementById("cancel-new-event-person").addEventListener("click", closeNewPerson);
+
+    async function save(payload, name) {
+        buttons.forEach(button => button.disabled = true);
+        confirmPerson.disabled = select.disabled = true;
+        try {
+            const result = await window.apiFetch("/api/eventos/{{ evento.id }}/revisar", {
+                method: "POST", body: JSON.stringify(payload),
+            });
+            if (payload.nova_pessoa) {
+                select.add(new Option(result.pessoa_nome, result.pessoa_id, true, true));
+                identity.textContent = result.pessoa_nome;
+            } else {
+                select.value = result.pessoa_id || "";
+                identity.textContent = name;
+            }
+            feedback.className = "alert alert-success py-2 mb-3";
+            feedback.textContent = payload.nova_pessoa
+                ? (result.recorte_vinculado
+                    ? "Pessoa vinculada ao evento e recorte rotulado."
+                    : "Pessoa vinculada ao evento. Este evento não tem recorte para a galeria.")
+                : "Revisão salva.";
+        } catch (error) {
+            feedback.className = "alert alert-danger py-2 mb-3";
+            feedback.textContent = error.message;
+            return;
+        } finally {
+            buttons.forEach(button => button.disabled = false);
+            select.disabled = false;
+            confirmPerson.disabled = !select.value;
+        }
+        if (payload.nova_pessoa) closeNewPerson();
+    }
+
+    existing.addEventListener("submit", event => {
+        event.preventDefault();
+        if (select.value) save({pessoa_id: Number(select.value)}, select.selectedOptions[0].textContent.trim());
+    });
+    document.getElementById("review-unknown").addEventListener("click", () => save({pessoa_id: null}, "Desconhecido"));
+    form.addEventListener("submit", event => {
+        event.preventDefault();
+        const nome = nameField.value.trim();
+        if (nome) save({nova_pessoa: {nome, tipo: newPersonType}}, nome);
+    });
+})();
 </script>
+{% endif %}
 {% endblock %}

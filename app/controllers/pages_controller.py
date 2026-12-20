@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime, time, timedelta
 from typing import Optional
+from urllib.parse import urlencode, urlsplit
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -30,7 +32,7 @@ from app.services.auth_service import (
     logout_session,
 )
 from app.services.cameras_service import list_cameras, serialize_camera
-from app.services.config_service import get_effective_config
+from app.services.config_service import alert_status, get_effective_config
 from app.services.events_service import get_event_detail, list_events
 from app.services.people_service import list_people_with_counts
 from app.services.users_service import list_own_sessions
@@ -262,14 +264,20 @@ def page_live(
     ]
 
     people = list_people_with_counts(session)
-    has_min_gallery = any(p["rostos_total"] >= 3 for p in people)
+    has_min_gallery = any(
+        p["ativo"] and max(p["rostos_dia"], p["rostos_noite"]) >= 3 for p in people
+    )
     recent = list_events(session, allowed_camera_ids=allowed, page=1, page_size=5)
+    alerts = list_events(session, allowed_camera_ids=allowed, alerta_enviado=True, page_size=1)
+    cfg = get_effective_config(session, settings)
 
     ctx = build_page_base_ctx(request, sess, user, session, "live")
     ctx.update(
         {
             "cameras": cam_items,
             "events": recent["items"],
+            "ultimo_alerta": next(iter(alerts["items"]), None),
+            "alert_status": alert_status(cfg, settings.timezone),
             "has_min_gallery": has_min_gallery,
         }
     )
@@ -286,6 +294,8 @@ def page_events(
     camera_id: Optional[str] = None,
     de: Optional[str] = None,
     ate: Optional[str] = None,
+    dia: Optional[str] = None,
+    alerta: Optional[str] = None,
     page: int = Query(default=1, ge=1),
     auth: Optional[tuple[Sessao, Usuario]] = Depends(get_current_auth),
     session: Session = Depends(get_session),
@@ -302,8 +312,20 @@ def page_events(
         rev_bool = False
     pid_int = int(pessoa_id) if pessoa_id and pessoa_id.isdigit() else None
     cid_int = int(camera_id) if camera_id and camera_id.isdigit() else None
-    de_dt = datetime.fromisoformat(de) if de else None
-    ate_dt = datetime.fromisoformat(ate) if ate else None
+    alert_filter = {"true": True, "false": False}.get(alerta)
+    try:
+        de_dt = datetime.fromisoformat(de) if de else None
+        ate_dt = datetime.fromisoformat(ate) if ate else None
+        day_end = None
+        if dia:
+            local_day = date.fromisoformat(dia)
+            tz = ZoneInfo(request.app.state.settings.timezone)
+            de_dt = datetime.combine(local_day, time.min, tz)
+            day_end = datetime.combine(local_day + timedelta(days=1), time.min, tz)
+            dia = local_day.isoformat()
+            ate_dt = None
+    except (ValueError, OverflowError) as exc:
+        raise HTTPException(status_code=400, detail="Informe uma data válida.") from exc
 
     allowed = cameras_permitidas(user, session)
     data = list_events(
@@ -316,26 +338,41 @@ def page_events(
         allowed_camera_ids=allowed,
         de=de_dt,
         ate=ate_dt,
+        antes_de=day_end,
+        alerta_enviado=alert_filter,
         page=page,
         page_size=30,
     )
     people = list_people_with_counts(session)
     cams = list_cameras(session, include_archived=True, allowed_ids=allowed)
     ctx = build_page_base_ctx(request, sess, user, session, "events")
+    filters = {
+        "tipo": tipo or "",
+        "modo": modo or "",
+        "revisado": revisado or "",
+        "pessoa_id": pessoa_id or "",
+        "camera_id": camera_id or "",
+        "de": de or "",
+        "ate": ate or "",
+        "dia": dia or "",
+        "alerta": alerta if alert_filter is not None else "",
+    }
+    active_filters = {key: value for key, value in filters.items() if value}
+    last_page = max(1, (data["total"] + data["page_size"] - 1) // data["page_size"])
+    if page > last_page:
+        query = urlencode(dict(active_filters, page=last_page))
+        return RedirectResponse(f"/eventos?{query}", status_code=303)
+    current_list = f"/eventos?{urlencode(dict(active_filters, page=page))}"
     ctx.update(
         {
             "data": data,
             "people": people,
             "cameras": cams,
-            "filters": {
-                "tipo": tipo or "",
-                "modo": modo or "",
-                "revisado": revisado or "",
-                "pessoa_id": pessoa_id or "",
-                "camera_id": camera_id or "",
-                "de": de or "",
-                "ate": ate or "",
-            },
+            "filters": filters,
+            "return_query": urlencode({"voltar": current_list}),
+            "last_page": last_page,
+            "previous_url": f"/eventos?{urlencode(dict(active_filters, page=page - 1))}",
+            "next_url": f"/eventos?{urlencode(dict(active_filters, page=page + 1))}",
         }
     )
     return templates.TemplateResponse(request, "pages/events.html", ctx)
@@ -345,6 +382,7 @@ def page_events(
 def page_event_detail(
     evento_id: int,
     request: Request,
+    voltar: str = "/eventos",
     auth: Optional[tuple[Sessao, Usuario]] = Depends(get_current_auth),
     session: Session = Depends(get_session),
 ):
@@ -357,7 +395,13 @@ def page_event_detail(
     evento = get_event_detail(session, evento_id, allowed_camera_ids=allowed)
     people = list_people_with_counts(session)
     ctx = build_page_base_ctx(request, sess, user, session, "events")
-    ctx.update({"evento": evento, "people": people})
+    safe_path = validate_next_url(voltar)
+    back_url = safe_path if urlsplit(safe_path).path in {"/eventos", "/"} else "/eventos"
+    ctx.update({
+        "evento": evento,
+        "people": [person for person in people if person["ativo"]],
+        "back_url": back_url,
+    })
     return templates.TemplateResponse(request, "pages/event_detail.html", ctx)
 
 

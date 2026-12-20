@@ -6,12 +6,26 @@
     <h4 class="mb-0"><i class="bi bi-clock-history text-primary me-2"></i>Eventos ({{ data.total }})</h4>
 </div>
 
-<form method="get" action="/eventos" class="card shadow-sm border-0 mb-3">
+<form method="get" action="/eventos" class="card shadow-sm border-0 mb-3" id="event-filters">
     <div class="card-body">
         <div class="row g-2 align-items-end">
+            <div class="col-12 col-sm-6 col-lg-3">
+                <label for="filter-day" class="form-label small mb-1">Dia</label>
+                <input type="date" class="form-control form-control-sm" id="filter-day" name="dia" value="{{ filters.dia }}">
+            </div>
+            {% if filters.de %}<input type="hidden" name="de" value="{{ filters.de }}">{% endif %}
+            {% if filters.ate %}<input type="hidden" name="ate" value="{{ filters.ate }}">{% endif %}
+            <div class="col-12 col-sm-6 col-lg-3">
+                <label for="filter-alert" class="form-label small mb-1">Alerta</label>
+                <select name="alerta" id="filter-alert" class="form-select form-select-sm">
+                    <option value="">Todos</option>
+                    <option value="true" {% if filters.alerta == 'true' %}selected{% endif %}>Gerou alerta</option>
+                    <option value="false" {% if filters.alerta == 'false' %}selected{% endif %}>Sem disparo de alerta</option>
+                </select>
+            </div>
             <div class="col-6 col-md-2">
-                <label class="form-label small mb-1">Câmera</label>
-                <select name="camera_id" class="form-select form-select-sm">
+                <label for="filter-camera" class="form-label small mb-1">Câmera</label>
+                <select name="camera_id" id="filter-camera" class="form-select form-select-sm">
                     <option value="">Todas</option>
                     {% for c in cameras %}
                     <option value="{{ c.id }}" {% if filters.camera_id == (c.id|string) %}selected{% endif %}>{{ c.nome }}</option>
@@ -19,45 +33,46 @@
                 </select>
             </div>
             <div class="col-6 col-md-2">
-                <label class="form-label small mb-1">Tipo</label>
-                <select name="tipo" class="form-select form-select-sm">
+                <label for="filter-type" class="form-label small mb-1">Classificação original</label>
+                <select name="tipo" id="filter-type" class="form-select form-select-sm">
                     <option value="">Todos</option>
                     <option value="desconhecido" {% if filters.tipo == 'desconhecido' %}selected{% endif %}>Desconhecido</option>
                     <option value="reconhecido" {% if filters.tipo == 'reconhecido' %}selected{% endif %}>Reconhecido</option>
                 </select>
             </div>
             <div class="col-6 col-md-2">
-                <label class="form-label small mb-1">Modo</label>
-                <select name="modo" class="form-select form-select-sm">
+                <label for="filter-mode" class="form-label small mb-1">Modo</label>
+                <select name="modo" id="filter-mode" class="form-select form-select-sm">
                     <option value="">Todos</option>
                     <option value="dia" {% if filters.modo == 'dia' %}selected{% endif %}>Dia</option>
                     <option value="noite" {% if filters.modo == 'noite' %}selected{% endif %}>Noite</option>
                 </select>
             </div>
             <div class="col-6 col-md-2">
-                <label class="form-label small mb-1">Revisão</label>
-                <select name="revisado" class="form-select form-select-sm">
+                <label for="filter-review" class="form-label small mb-1">Revisão</label>
+                <select name="revisado" id="filter-review" class="form-select form-select-sm">
                     <option value="">Todos</option>
                     <option value="false" {% if filters.revisado == 'false' %}selected{% endif %}>Pendentes</option>
                     <option value="true" {% if filters.revisado == 'true' %}selected{% endif %}>Revisados</option>
                 </select>
             </div>
             <div class="col-6 col-md-2">
-                <label class="form-label small mb-1">Pessoa</label>
-                <select name="pessoa_id" class="form-select form-select-sm">
+                <label for="filter-person" class="form-label small mb-1">Pessoa</label>
+                <select name="pessoa_id" id="filter-person" class="form-select form-select-sm">
                     <option value="">Todas</option>
                     {% for p in people %}
                     <option value="{{ p.id }}" {% if filters.pessoa_id == (p.id|string) %}selected{% endif %}>{{ p.nome }}</option>
                     {% endfor %}
                 </select>
             </div>
-            <div class="col-6 col-md-2 d-flex gap-2">
+            <div class="col-12 col-md-4 d-flex flex-wrap gap-2">
                 <button type="submit" class="btn btn-sm btn-primary flex-grow-1">Filtrar</button>
                 <a href="/eventos" class="btn btn-sm btn-outline-secondary">Limpar</a>
             </div>
         </div>
     </div>
 </form>
+<div id="batch-result" class="alert alert-success d-none" role="status"></div>
 
 {% if not data['items'] %}
 <div class="alert alert-light border text-center py-4 text-muted">
@@ -67,15 +82,17 @@
 {% if user.papel == 'admin' %}
 <div class="card shadow-sm border-0 mb-3" id="batch-review-bar">
     <div class="card-body py-2 d-flex flex-wrap align-items-center gap-2">
-        <div class="form-check mb-0 me-2">
-            <input class="form-check-input" type="checkbox" id="batch-select-all">
-            <label class="form-check-label small fw-semibold" for="batch-select-all">Selecionar todos</label>
-        </div>
-        <span class="badge text-bg-secondary" id="batch-selected-count">0 selecionado(s)</span>
+        <label class="touch-check small fw-semibold" for="batch-select-all">
+            <input class="form-check-input m-0" type="checkbox" id="batch-select-all">
+            Selecionar {{ data['items']|length }} desta página
+        </label>
+        <span class="badge text-bg-secondary" id="batch-selected-count" aria-live="polite">0 selecionados</span>
         <div class="d-flex flex-wrap align-items-center gap-2 ms-auto">
-            <select id="batch-person-select" class="form-select form-select-sm" style="width: auto; min-width: 170px;">
-                {% for p in people %}
-                <option value="{{ p.id }}">É {{ p.nome }}</option>
+            <label class="visually-hidden" for="batch-person-select">Pessoa para os eventos selecionados</label>
+            <select id="batch-person-select" class="form-select form-select-sm w-auto">
+                <option value="">Escolha uma pessoa</option>
+                {% for p in people if p.ativo %}
+                <option value="{{ p.id }}">{{ p.nome }}</option>
                 {% endfor %}
             </select>
             <button type="button" class="btn btn-sm btn-success" id="btn-batch-confirm" disabled>
@@ -96,11 +113,12 @@
     {% for ev in data['items'] %}
     <div class="col-12 col-md-6 col-xl-4">
         <div class="card shadow-sm border-0 h-100">
-            <div class="card-body d-flex gap-3 align-items-center">
+            <div class="card-body event-card">
                 {% if user.papel == 'admin' %}
-                <div class="form-check mb-0 align-self-start pt-1">
-                    <input class="form-check-input event-select-cb" type="checkbox" data-event-id="{{ ev.id }}" aria-label="Selecionar evento {{ ev.id }}">
-                </div>
+                <label class="touch-check event-check" for="event-select-{{ ev.id }}">
+                    <input class="form-check-input m-0 event-select-cb" id="event-select-{{ ev.id }}" type="checkbox" data-event-id="{{ ev.id }}">
+                    <span class="visually-hidden">Selecionar evento de {{ ev.camera_nome }} em {{ ev.ocorrido_em|format_br(tz) }}</span>
+                </label>
                 {% endif %}
                 {% if ev.rosto_id %}
                 <img src="/api/rostos/{{ ev.rosto_id }}/recorte" alt="Rosto" class="event-thumb bg-light">
@@ -110,21 +128,25 @@
                 </div>
                 {% endif %}
                 <div class="flex-grow-1 min-w-0">
-                    <div class="d-flex justify-content-between align-items-start gap-1">
+                    <div class="d-flex flex-wrap align-items-start gap-1">
                         <span class="badge {% if ev.tipo == 'desconhecido' %}text-bg-danger{% else %}text-bg-success{% endif %}">
-                            {% if ev.tipo == 'desconhecido' %}Desconhecido{% else %}{{ ev.pessoa_nome or 'Reconhecido' }}{% endif %}
+                            {% if ev.tipo == 'desconhecido' %}Desconhecido{% else %}Reconhecido{% endif %}
                         </span>
                         <span class="badge {% if ev.modo == 'noite' %}text-bg-dark{% else %}text-bg-warning{% endif %}">
                             {{ ev.modo|capitalize }}
                         </span>
                     </div>
-                    <div class="small fw-semibold mt-1 text-truncate">{{ ev.camera_nome }}</div>
+                    {% if ev.revisado or ev.pessoa_nome %}
+                    <div class="small mt-1 text-break"><strong>{{ 'Identidade revisada' if ev.revisado else 'Identificação' }}</strong><br>{{ ev.pessoa_nome or 'Desconhecido' }}</div>
+                    {% endif %}
+                    <div class="small fw-semibold mt-1 text-break">{{ ev.camera_nome }}</div>
                     <div class="small text-muted">{{ ev.ocorrido_em|format_br(tz) }}</div>
                     <div class="small mt-1">
                         {% if ev.score is not none %}Score: <strong>{{ ev.score }}</strong> · {% endif %}
-                        {% if ev.revisado %}<span class="text-success">Revisado</span>{% else %}<span class="text-warning">Não revisado</span>{% endif %}
+                        {% if ev.revisado %}<span class="text-success">Revisado</span>{% else %}<span class="status-pending">Não revisado</span>{% endif %}
+                        {% if ev.alerta_enviado %}<span class="d-block text-danger fw-semibold">Gerou alerta</span>{% endif %}
                     </div>
-                    <a href="/eventos/{{ ev.id }}" class="btn btn-sm btn-outline-primary mt-2">Abrir detalhe</a>
+                    <a href="/eventos/{{ ev.id }}?{{ return_query }}" class="btn btn-sm btn-outline-primary mt-2">Abrir detalhe</a>
                 </div>
             </div>
         </div>
@@ -132,9 +154,29 @@
     {% endfor %}
 </div>
 {% endif %}
+{% if last_page > 1 %}
+<nav class="d-flex flex-wrap gap-2 justify-content-between align-items-center mt-3" aria-label="Páginas de eventos">
+    {% if data.page > 1 %}<a href="{{ previous_url }}" class="btn btn-outline-primary" rel="prev">Anterior</a>{% endif %}
+    <span class="small text-secondary">Página {{ data.page }} de {{ last_page }}</span>
+    {% if data.page < last_page %}<a href="{{ next_url }}" class="btn btn-outline-primary" rel="next">Próxima página</a>{% endif %}
+</nav>
+{% endif %}
 {% endblock %}
 
 {% block scripts_extra %}
+<script>
+document.getElementById("filter-day").addEventListener("change", (event) => {
+    event.target.form.querySelectorAll('[name="de"], [name="ate"]').forEach(input => input.disabled = true);
+    event.target.form.requestSubmit();
+});
+const resultArea = document.getElementById("batch-result");
+const batchMessage = sessionStorage.getItem("event-batch-result");
+if (batchMessage) {
+    resultArea.textContent = batchMessage;
+    resultArea.classList.remove("d-none");
+    sessionStorage.removeItem("event-batch-result");
+}
+</script>
 {% if user.papel == 'admin' and data['items'] %}
 <script>
 (function () {
@@ -146,6 +188,7 @@
     const btnUnknown = document.getElementById("btn-batch-unknown");
     const btnClear = document.getElementById("btn-batch-clear");
     const boxes = Array.from(document.querySelectorAll(".event-select-cb"));
+    const bar = document.getElementById("batch-review-bar");
 
     function selectedIds() {
         return boxes.filter((b) => b.checked).map((b) => parseInt(b.dataset.eventId, 10));
@@ -153,8 +196,9 @@
 
     function refreshState() {
         const n = selectedIds().length;
-        if (countBadge) countBadge.textContent = `${n} selecionado(s)`;
+        countBadge.textContent = n === 1 ? "1 selecionado" : `${n} selecionados`;
         const hasAny = n > 0;
+        bar.classList.toggle("batch-selected", hasAny);
         if (btnConfirm) btnConfirm.disabled = !hasAny || !personSel || !personSel.value;
         if (btnUnknown) btnUnknown.disabled = !hasAny;
         if (btnClear) btnClear.disabled = !hasAny;
@@ -165,6 +209,7 @@
     }
 
     boxes.forEach((b) => b.addEventListener("change", refreshState));
+    personSel.addEventListener("change", refreshState);
     selectAll?.addEventListener("change", () => {
         boxes.forEach((b) => { b.checked = selectAll.checked; });
         refreshState();
@@ -178,16 +223,22 @@
         const ids = selectedIds();
         if (!ids.length) return;
         const pessoaId = asPerson && personSel && personSel.value ? parseInt(personSel.value, 10) : null;
-        const acaoLabel = pessoaId ? "confirmar a pessoa selecionada" : "marcar como desconhecido";
-        if (!(await uiConfirmar(`Deseja ${acaoLabel} em ${ids.length} evento(s)?`))) return;
+        if (asPerson && !pessoaId) return;
+        const count = ids.length === 1 ? "1 evento" : `${ids.length} eventos`;
+        const action = pessoaId ? `Confirmar ${personSel.selectedOptions[0].textContent.trim()}` : "Marcar como desconhecido";
+        if (!(await uiConfirmar(`${action} em ${count}?`))) return;
+        btnConfirm.disabled = btnUnknown.disabled = true;
         try {
-            await window.apiFetch("/api/eventos/revisar-lote", {
+            const result = await window.apiFetch("/api/eventos/revisar-lote", {
                 method: "POST",
                 body: JSON.stringify({ evento_ids: ids, pessoa_id: pessoaId })
             });
+            const n = result.atualizados;
+            sessionStorage.setItem("event-batch-result", n === 1 ? "1 evento revisado." : `${n} eventos revisados.`);
             location.reload();
         } catch (err) {
             uiErro(err.message);
+            refreshState();
         }
     }
 

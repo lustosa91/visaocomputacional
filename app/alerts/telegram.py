@@ -83,7 +83,15 @@ class TelegramNotifier:
 
     async def send_message(self, text: str) -> tuple[bool, str | None]:
         if not self.is_configured():
-            return False, "Token ou chat_id do Telegram não configurados no .env."
+            faltando = []
+            if not self.settings.telegram_bot_token.strip():
+                faltando.append("TELEGRAM_BOT_TOKEN")
+            if not self.settings.telegram_chat_id.strip():
+                faltando.append("TELEGRAM_CHAT_ID")
+            return False, (
+                f"Não configurado no servidor: {', '.join(faltando)}. "
+                "Se já está no .env, reinicie o serviço (o .env só é lido na inicialização)."
+            )
         try:
             async with httpx.AsyncClient(timeout=10.0) as client:
                 resp = await client.post(

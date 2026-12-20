@@ -93,6 +93,7 @@ def api_create_source(
         url_ou_id=payload.url_ou_id,
         caminho=payload.caminho,
         nome=payload.nome,
+        substituir_fonte_id=payload.substituir_fonte_id,
     )
 
 
@@ -110,6 +111,7 @@ def api_update_source(
         admin_id=admin.id,
         ativo=payload.ativo,
         nome=payload.nome,
+        substituir_fonte_id=payload.substituir_fonte_id,
     )
 
 

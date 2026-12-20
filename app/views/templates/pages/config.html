@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from 'partials/source_replacement.html' import replacement %}
 {% block title %}Configurações — Visão Residencial{% endblock %}
 
 {% block content %}
@@ -21,14 +22,19 @@
                     <div class="card-header bg-white fw-semibold">Adicionar pasta local</div>
                     <div class="card-body">
                         <div class="input-group input-group-sm mb-2">
+                            <label for="local-path-input" class="visually-hidden">Caminho da pasta local</label>
                             <input type="text" id="local-path-input" class="form-control" placeholder="Ex.: {{ local_roots.split(';')[0] }}">
                             <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#localBrowserModal"
                                     hx-get="/ui/local/pastas" hx-target="#local-folder-browser-body">
                                 Navegar
                             </button>
-                            <button type="button" class="btn btn-primary" onclick="addLocalSource()">Adicionar</button>
                         </div>
-                        <small class="text-muted">Raízes permitidas: {{ local_roots }}</small>
+                        <details class="small text-muted mb-2">
+                            <summary>Pastas permitidas</summary>
+                            <span class="text-break">{{ local_roots }}</span>
+                        </details>
+                        {{ replacement(sources, 'local-replacement') }}
+                        <button type="button" class="btn btn-primary" onclick="addLocalSource(this)">Adicionar pasta local</button>
                     </div>
                 </div>
             </div>
@@ -43,9 +49,11 @@
                             <button type="button" class="btn btn-sm btn-outline-secondary py-0" onclick="navigator.clipboard.writeText('{{ drive_info.email }}')">Copiar</button>
                         </p>
                         <div class="input-group input-group-sm">
+                            <label for="drive-url-input" class="visually-hidden">Link ou ID da pasta do Google Drive</label>
                             <input type="text" id="drive-url-input" class="form-control" placeholder="Cole o link ou ID da pasta do Drive">
-                            <button type="button" class="btn btn-primary" onclick="addDriveSource()">Adicionar</button>
                         </div>
+                        {{ replacement(sources, 'drive-replacement') }}
+                        <button type="button" class="btn btn-primary mt-2" onclick="addDriveSource(this)">Adicionar pasta do Drive</button>
                         {% else %}
                         <div class="alert alert-light border small mb-0">
                             <strong>Google Drive não configurado.</strong> Para habilitar, salve a chave JSON da conta de serviço em
@@ -97,22 +105,25 @@
             <div class="card-body">
                 <form onsubmit="saveConfigForm(event, this)" class="row g-3">
                     <div class="col-md-4">
-                        <div class="form-check form-switch mt-4">
-                            <input class="form-check-input" type="checkbox" name="alerts_enabled" {% if cfg.alerts_enabled %}checked{% endif %}>
-                            <label class="form-check-label">Alertas ativos</label>
-                        </div>
+                        <label class="form-check form-switch touch-check ps-0 mb-0" for="global-alerts">
+                            <input class="form-check-input m-0" type="checkbox" id="global-alerts" name="alerts_enabled" {% if cfg.alerts_enabled %}checked{% endif %}>
+                            Alertas habilitados
+                        </label>
                     </div>
                     <div class="col-md-4">
-                        <div class="form-check form-switch mt-4">
-                            <input class="form-check-input" type="checkbox" name="registrar_reconhecidos" {% if cfg.registrar_reconhecidos %}checked{% endif %}>
-                            <label class="form-check-label">Registrar reconhecidos</label>
-                        </div>
+                        <label class="form-check form-switch touch-check ps-0 mb-0" for="record-known">
+                            <input class="form-check-input m-0" type="checkbox" id="record-known" name="registrar_reconhecidos" {% if cfg.registrar_reconhecidos %}checked{% endif %}>
+                            Registrar pessoas reconhecidas
+                        </label>
                     </div>
-                    <div class="col-md-4"><label class="form-label small">Cooldown (s)</label><input type="number" name="alert_cooldown_seconds" class="form-control form-control-sm" value="{{ cfg.alert_cooldown_seconds }}"></div>
-                    <div class="col-md-4"><label class="form-label small">Horário de alerta (ex.: 22:00-06:00)</label><input type="text" name="alert_schedule" class="form-control form-control-sm" value="{{ cfg.alert_schedule }}"></div>
-                    <div class="col-md-4"><label class="form-label small">Retenção (dias)</label><input type="number" name="retencao_dias" class="form-control form-control-sm" value="{{ cfg.retencao_dias }}"></div>
-                    <div class="col-md-4"><label class="form-label small">Varredura local (min)</label><input type="number" name="local_scan_minutes" class="form-control form-control-sm" value="{{ cfg.local_scan_minutes }}"></div>
-                    <div class="col-12"><button type="submit" class="btn btn-sm btn-primary">Salvar alertas</button></div>
+                    <div class="col-md-4"><label for="alert-cooldown" class="form-label small">Intervalo mínimo entre alertas (s)</label><input type="number" id="alert-cooldown" name="alert_cooldown_seconds" class="form-control form-control-sm" value="{{ cfg.alert_cooldown_seconds }}"></div>
+                    <div class="col-md-4"><label for="alert-schedule" class="form-label small">Horário diário de alerta</label><input type="text" id="alert-schedule" name="alert_schedule" class="form-control form-control-sm" placeholder="22:00-06:00" value="{{ cfg.alert_schedule }}"></div>
+                    <div class="col-md-4"><label for="event-retention" class="form-label small">Guardar eventos por quantos dias</label><input type="number" id="event-retention" name="retencao_dias" class="form-control form-control-sm" value="{{ cfg.retencao_dias }}"></div>
+                    <div class="col-md-4"><label for="source-scan" class="form-label small">Verificar novas fotos locais a cada (min)</label><input type="number" id="source-scan" name="local_scan_minutes" class="form-control form-control-sm" value="{{ cfg.local_scan_minutes }}"></div>
+                    <div class="col-12 d-flex flex-wrap gap-2">
+                        <button type="submit" class="btn btn-sm btn-primary">Salvar alertas</button>
+                        <a href="/#live-alert-panel" class="btn btn-sm btn-outline-secondary">Pausa temporária em Ao vivo</a>
+                    </div>
                 </form>
             </div>
         </div>
@@ -186,7 +197,7 @@
         <div class="modal-content">
             <div class="modal-header">
                 <h6 class="modal-title">Escolher pasta local</h6>
-                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
             </div>
             <div class="modal-body" id="local-folder-browser-body">Carregando...</div>
         </div>
@@ -195,54 +206,15 @@
 {% endblock %}
 
 {% block scripts_extra %}
+<script src="/static/js/photo-sources.js"></script>
 <script>
-function selectLocalFolder(path) {
-    document.getElementById("local-path-input").value = path;
-    bootstrap.Modal.getInstance(document.getElementById("localBrowserModal")).hide();
-}
-
-async function addLocalSource() {
-    const caminho = document.getElementById("local-path-input").value.trim();
-    if (!caminho) return;
-    try {
-        await window.apiFetch("/api/fontes", { method: "POST", body: JSON.stringify({ tipo: "local", caminho }) });
-        location.href = "/admin/config?tab=fontes";
-    } catch (err) { uiErro(err.message); }
-}
-
-async function addDriveSource() {
-    const url_ou_id = document.getElementById("drive-url-input").value.trim();
-    if (!url_ou_id) return;
-    try {
-        await window.apiFetch("/api/fontes", { method: "POST", body: JSON.stringify({ tipo: "drive", url_ou_id }) });
-        location.href = "/admin/config?tab=fontes";
-    } catch (err) { uiErro(err.message); }
-}
-
-async function toggleSource(id, ativo) {
-    try {
-        await window.apiFetch(`/api/fontes/${id}`, { method: "PATCH", body: JSON.stringify({ ativo }) });
-        location.reload();
-    } catch (err) { uiErro(err.message); }
-}
-
-async function deleteSource(id) {
-    if (!(await uiConfirmar("Remover esta fonte? Os rostos dela sairão da galeria.", { perigo: true, botaoOk: "Remover" }))) return;
-    try {
-        await window.apiFetch(`/api/fontes/${id}`, { method: "DELETE" });
-        location.reload();
-    } catch (err) { uiErro(err.message); }
-}
-
-async function triggerSync(fonte_id) {
-    try {
-        const res = await window.apiFetch("/api/sync", { method: "POST", body: JSON.stringify({ fonte_id }) });
-        if (res.execucao_id && window.htmx) {
-            htmx.ajax("GET", `/ui/sync/${res.execucao_id}/progresso`, { target: "#config-sync-progress", swap: "innerHTML" });
-        }
-    } catch (err) { uiErro(err.message); }
-}
-
+document.addEventListener("shown.bs.tab", event => {
+    const target = event.target.dataset.bsTarget;
+    if (!target?.startsWith("#tab-")) return;
+    const url = new URL(location.href);
+    url.searchParams.set("tab", target.slice(5));
+    history.replaceState(history.state, "", url);
+});
 async function saveConfigForm(event, form) {
     event.preventDefault();
     const payload = {};
