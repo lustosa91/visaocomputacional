@@ -4,7 +4,8 @@
     --sidebar-width: 250px;
     --mobile-nav-height: 60px;
     --bs-link-color-rgb: 10, 88, 202;
-    --bs-secondary-rgb: 89, 99, 109;
+    --bs-secondary-rgb: 82, 89, 96;
+    --bs-secondary-color: #525960;
 }
 
 body {
@@ -37,6 +38,10 @@ body {
     }
 
     .app-main :is(.btn, .form-control, .form-select),
+    .navbar .btn,
+    .modal .btn,
+    .app-sidebar .btn,
+    .offcanvas .btn,
     [data-sound-toggle],
     .mobile-bottom-nav .nav-link,
     #mobileMenu .list-group-item {
@@ -44,6 +49,7 @@ body {
     }
 
     .mobile-bottom-nav .nav-link,
+    .navbar .btn,
     [data-sound-toggle] {
         min-width: 44px;
     }

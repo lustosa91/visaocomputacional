@@ -43,4 +43,17 @@
         </table>
     </div>
 </div>
+
+{% set total_pages = ((data.total + data.page_size - 1) // data.page_size) if data.page_size else 1 %}
+{% if total_pages > 1 %}
+<nav aria-label="Paginação de auditoria" class="mt-3 d-flex justify-content-between align-items-center">
+    <span class="small text-muted">Página {{ data.page }} de {{ total_pages }} ({{ data.total }} registros)</span>
+    <div class="btn-group btn-group-sm">
+        <a class="btn btn-outline-secondary {% if data.page <= 1 %}disabled{% endif %}"
+           href="/admin/auditoria?page={{ data.page - 1 }}&usuario_id={{ filters.usuario_id }}&acao={{ filters.acao }}">Anterior</a>
+        <a class="btn btn-outline-secondary {% if data.page >= total_pages %}disabled{% endif %}"
+           href="/admin/auditoria?page={{ data.page + 1 }}&usuario_id={{ filters.usuario_id }}&acao={{ filters.acao }}">Próxima</a>
+    </div>
+</nav>
+{% endif %}
 {% endblock %}

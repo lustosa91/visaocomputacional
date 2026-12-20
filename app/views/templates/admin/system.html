@@ -26,8 +26,8 @@
                     {% endif %}
                 </dl>
                 <div class="d-flex flex-wrap gap-2">
-                    <button type="button" class="btn btn-sm btn-outline-primary" onclick="recalcNight()">Recalcular embeddings noturnos</button>
-                    <button type="button" class="btn btn-sm btn-outline-secondary" onclick="restartAllCams()">Reiniciar todas as câmeras</button>
+                    <button type="button" class="btn btn-sm btn-outline-primary" onclick="recalcNight(this)">Recalcular embeddings noturnos</button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" onclick="restartAllCams(this)">Reiniciar todas as câmeras</button>
                 </div>
             </div>
         </div>
@@ -37,7 +37,7 @@
         <div class="card shadow-sm border-0 h-100">
             <div class="card-header bg-white d-flex justify-content-between align-items-center">
                 <span class="fw-semibold">Backups</span>
-                <button type="button" class="btn btn-sm btn-primary" onclick="createBackupNow()">Fazer backup agora</button>
+                <button type="button" class="btn btn-sm btn-primary" onclick="createBackupNow(this)">Fazer backup agora</button>
             </div>
             <div class="card-body">
                 <div class="alert alert-info py-2 small">
@@ -79,17 +79,29 @@
 
 {% block scripts_extra %}
 <script>
-async function createBackupNow() {
-    try { await window.apiFetch("/api/sistema/backups", { method: "POST" }); location.reload(); }
-    catch (e) { uiErro(e.message); }
+async function _withLoading(btn, labelLoading, fn) {
+    const orig = btn ? btn.textContent : "";
+    if (btn) { btn.disabled = true; btn.textContent = labelLoading; }
+    try { await fn(); }
+    finally { if (btn) { btn.disabled = false; btn.textContent = orig; } }
 }
-async function recalcNight() {
-    try { await window.apiFetch("/api/sistema/recalcular-embeddings-noturnos", { method: "POST" }); uiAlerta("Recálculo iniciado.", { tipo: "sucesso" }); }
-    catch (e) { uiErro(e.message); }
+async function createBackupNow(btn) {
+    await _withLoading(btn, "Gerando...", async () => {
+        try { await window.apiFetch("/api/sistema/backups", { method: "POST" }); location.reload(); }
+        catch (e) { uiErro(e.message); }
+    });
 }
-async function restartAllCams() {
-    try { await window.apiFetch("/api/sistema/reiniciar-cameras", { method: "POST" }); uiAlerta("Câmeras reiniciadas.", { tipo: "sucesso" }); }
-    catch (e) { uiErro(e.message); }
+async function recalcNight(btn) {
+    await _withLoading(btn, "Recalculando...", async () => {
+        try { await window.apiFetch("/api/sistema/recalcular-embeddings-noturnos", { method: "POST" }); uiAlerta("Recálculo iniciado.", { tipo: "sucesso" }); }
+        catch (e) { uiErro(e.message); }
+    });
+}
+async function restartAllCams(btn) {
+    await _withLoading(btn, "Reiniciando...", async () => {
+        try { await window.apiFetch("/api/sistema/reiniciar-cameras", { method: "POST" }); uiAlerta("Câmeras reiniciadas.", { tipo: "sucesso" }); }
+        catch (e) { uiErro(e.message); }
+    });
 }
 </script>
 {% endblock %}

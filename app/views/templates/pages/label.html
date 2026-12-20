@@ -14,40 +14,40 @@
     <div class="card-body">
         <div class="row g-2 align-items-end">
             <div class="col-6 col-md-2">
-                <label class="form-label small mb-1">Origem</label>
-                <select name="origem" class="form-select form-select-sm">
+                <label for="lbl-origem" class="form-label small mb-1">Origem</label>
+                <select id="lbl-origem" name="origem" class="form-select form-select-sm">
                     <option value="">Todas</option>
                     <option value="fonte" {% if filters.origem == 'fonte' %}selected{% endif %}>Fonte de fotos</option>
                     <option value="evento" {% if filters.origem == 'evento' %}selected{% endif %}>Câmera</option>
                 </select>
             </div>
             <div class="col-6 col-md-2">
-                <label class="form-label small mb-1">Modo</label>
-                <select name="modo" class="form-select form-select-sm">
+                <label for="lbl-modo" class="form-label small mb-1">Modo</label>
+                <select id="lbl-modo" name="modo" class="form-select form-select-sm">
                     <option value="">Todos</option>
                     <option value="dia" {% if filters.modo == 'dia' %}selected{% endif %}>Dia</option>
                     <option value="noite" {% if filters.modo == 'noite' %}selected{% endif %}>Noite</option>
                 </select>
             </div>
             <div class="col-6 col-md-2">
-                <label class="form-label small mb-1">Qualidade / Status</label>
-                <select name="status" class="form-select form-select-sm">
+                <label for="lbl-status" class="form-label small mb-1">Qualidade / Status</label>
+                <select id="lbl-status" name="status" class="form-select form-select-sm">
                     <option value="">Pendentes + Baixa qual.</option>
                     <option value="pendente" {% if filters.status == 'pendente' %}selected{% endif %}>Somente válidos</option>
                     <option value="baixa_qualidade" {% if filters.status == 'baixa_qualidade' %}selected{% endif %}>Baixa qualidade</option>
                 </select>
             </div>
             <div class="col-6 col-md-2">
-                <label class="form-label small mb-1">Sugestão</label>
-                <select name="com_sugestao" class="form-select form-select-sm">
+                <label for="lbl-sugestao" class="form-label small mb-1">Sugestão</label>
+                <select id="lbl-sugestao" name="com_sugestao" class="form-select form-select-sm">
                     <option value="">Todas</option>
                     <option value="true" {% if filters.com_sugestao == 'true' %}selected{% endif %}>Com sugestão</option>
                     <option value="false" {% if filters.com_sugestao == 'false' %}selected{% endif %}>Sem sugestão</option>
                 </select>
             </div>
             <div class="col-6 col-md-2">
-                <label class="form-label small mb-1">Fonte</label>
-                <select name="fonte_id" class="form-select form-select-sm">
+                <label for="lbl-fonte" class="form-label small mb-1">Fonte</label>
+                <select id="lbl-fonte" name="fonte_id" class="form-select form-select-sm">
                     <option value="">Todas</option>
                     {% for s in sources %}
                     <option value="{{ s.id }}" {% if filters.fonte_id == (s.id|string) %}selected{% endif %}>{{ s.nome }}</option>
@@ -89,6 +89,7 @@
             </div>
             <button type="button" class="btn btn-sm btn-primary" onclick="batchAcceptSuggestion()">Aceitar sugestão</button>
             <button type="button" class="btn btn-sm btn-outline-danger" onclick="batchIgnore()">Ignorar</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" onclick="batchUndo()">Desfazer</button>
         </div>
     </div>
 </div>
@@ -252,6 +253,15 @@ function batchIgnore() {
         return;
     }
     _runBatch("/api/rostos/ignorar", { rosto_ids: ids });
+}
+
+function batchUndo() {
+    const ids = getSelectedIds();
+    if (!ids.length) {
+        uiAlerta("Selecione ao menos um rosto.");
+        return;
+    }
+    _runBatch("/api/rostos/desfazer", { rosto_ids: ids });
 }
 </script>
 {% endblock %}

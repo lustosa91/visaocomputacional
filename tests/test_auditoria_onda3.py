@@ -243,3 +243,25 @@ def test_u01_badges_toast_time_and_config_html(app_client):
     app_js = Path("app/views/static/js/app.js").read_text(encoding="utf-8")
     assert "refreshOnlineCameraBadges" in app_js
     assert "data-toast-img" in app_js
+
+
+def test_u02_a11y_labels_css_pagination_and_feedback(app_client):
+    from pathlib import Path
+
+    client, _, _ = app_client
+    client.cookies.clear()
+    client.post("/api/auth/login", json={"email": "admin@casa.local", "senha": "SenhaForte123!"})
+
+    css = Path("app/views/static/css/app.css").read_text(encoding="utf-8")
+    assert "#525960" in css
+    assert ".navbar .btn" in css
+
+    label_html = client.get("/admin/rotular").text
+    assert 'for="lbl-origem"' in label_html
+    assert "batchUndo()" in label_html
+
+    sys_html = client.get("/admin/sistema").text
+    assert "_withLoading" in sys_html
+
+    audit_tpl = Path("app/views/templates/admin/audit.html").read_text(encoding="utf-8")
+    assert "Paginação de auditoria" in audit_tpl
