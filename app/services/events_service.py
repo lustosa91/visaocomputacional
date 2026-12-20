@@ -182,3 +182,65 @@ def review_event(
     session.commit()
     session.refresh(ev)
     return ev
+
+
+def review_events_batch(
+    session: Session,
+    evento_ids: list[int],
+    pessoa_id: Optional[int],
+    admin_id: int,
+) -> int:
+    """Revisa múltiplos eventos em lote de forma atômica (tudo ou nada)."""
+    unique_ids = list(dict.fromkeys(evento_ids))
+    if not unique_ids or len(unique_ids) > 200:
+        raise HTTPException(status_code=400, detail="Informe entre 1 e 200 IDs de eventos.")
+
+    if pessoa_id is not None:
+        person = session.get(Pessoa, pessoa_id)
+        if person is None:
+            raise HTTPException(status_code=404, detail="Pessoa não encontrada.")
+
+    events = list(session.exec(select(Evento).where(Evento.id.in_(unique_ids))).all())
+    found_map = {ev.id: ev for ev in events}
+    missing = [eid for eid in unique_ids if eid not in found_map]
+    if missing:
+        raise HTTPException(status_code=400, detail=f"Eventos inexistentes: {missing}")
+
+    rostos = list(session.exec(select(Rosto).where(Rosto.evento_id.in_(unique_ids))).all())
+    rosto_by_event = {r.evento_id: r for r in rostos if r.evento_id is not None}
+    now = utc_now()
+
+    for ev in events:
+        if not ev.revisado and ev.pessoa_prevista_id is None and ev.tipo == "reconhecido":
+            ev.pessoa_prevista_id = ev.pessoa_id
+        rosto = rosto_by_event.get(ev.id)
+        if pessoa_id is not None:
+            ev.pessoa_id = pessoa_id
+            if rosto is not None:
+                rosto.status = "rotulado"
+                rosto.pessoa_id = pessoa_id
+                rosto.rotulado_por = admin_id
+                rosto.rotulado_em = now
+                session.add(rosto)
+        else:
+            ev.pessoa_id = None
+            if rosto is not None:
+                rosto.status = "ignorado"
+                rosto.pessoa_id = None
+                rosto.rotulado_por = admin_id
+                rosto.rotulado_em = now
+                session.add(rosto)
+        ev.revisado = True
+        ev.revisado_por = admin_id
+        ev.revisado_em = now
+        session.add(ev)
+
+    increment_gallery_version(session)
+    log_audit(
+        session,
+        acao="revisar_eventos_lote",
+        usuario_id=admin_id,
+        detalhe={"evento_ids": unique_ids, "pessoa_id": pessoa_id},
+    )
+    session.commit()
+    return len(events)

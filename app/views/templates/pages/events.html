@@ -64,11 +64,44 @@
     Nenhum evento encontrado com os filtros atuais.
 </div>
 {% else %}
+{% if user.papel == 'admin' %}
+<div class="card shadow-sm border-0 mb-3" id="batch-review-bar">
+    <div class="card-body py-2 d-flex flex-wrap align-items-center gap-2">
+        <div class="form-check mb-0 me-2">
+            <input class="form-check-input" type="checkbox" id="batch-select-all">
+            <label class="form-check-label small fw-semibold" for="batch-select-all">Selecionar todos</label>
+        </div>
+        <span class="badge text-bg-secondary" id="batch-selected-count">0 selecionado(s)</span>
+        <div class="d-flex flex-wrap align-items-center gap-2 ms-auto">
+            <select id="batch-person-select" class="form-select form-select-sm" style="width: auto; min-width: 170px;">
+                {% for p in people %}
+                <option value="{{ p.id }}">É {{ p.nome }}</option>
+                {% endfor %}
+            </select>
+            <button type="button" class="btn btn-sm btn-success" id="btn-batch-confirm" disabled>
+                Confirmar pessoa
+            </button>
+            <button type="button" class="btn btn-sm btn-outline-danger" id="btn-batch-unknown" disabled>
+                Desconhecido mesmo
+            </button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" id="btn-batch-clear" disabled>
+                Limpar seleção
+            </button>
+        </div>
+    </div>
+</div>
+{% endif %}
+
 <div class="row g-3">
     {% for ev in data['items'] %}
     <div class="col-12 col-md-6 col-xl-4">
         <div class="card shadow-sm border-0 h-100">
             <div class="card-body d-flex gap-3 align-items-center">
+                {% if user.papel == 'admin' %}
+                <div class="form-check mb-0 align-self-start pt-1">
+                    <input class="form-check-input event-select-cb" type="checkbox" data-event-id="{{ ev.id }}" aria-label="Selecionar evento {{ ev.id }}">
+                </div>
+                {% endif %}
                 {% if ev.rosto_id %}
                 <img src="/api/rostos/{{ ev.rosto_id }}/recorte" alt="Rosto" class="event-thumb bg-light">
                 {% else %}
@@ -98,5 +131,70 @@
     </div>
     {% endfor %}
 </div>
+{% endif %}
+{% endblock %}
+
+{% block scripts_extra %}
+{% if user.papel == 'admin' and data['items'] %}
+<script>
+(function () {
+    "use strict";
+    const selectAll = document.getElementById("batch-select-all");
+    const countBadge = document.getElementById("batch-selected-count");
+    const personSel = document.getElementById("batch-person-select");
+    const btnConfirm = document.getElementById("btn-batch-confirm");
+    const btnUnknown = document.getElementById("btn-batch-unknown");
+    const btnClear = document.getElementById("btn-batch-clear");
+    const boxes = Array.from(document.querySelectorAll(".event-select-cb"));
+
+    function selectedIds() {
+        return boxes.filter((b) => b.checked).map((b) => parseInt(b.dataset.eventId, 10));
+    }
+
+    function refreshState() {
+        const n = selectedIds().length;
+        if (countBadge) countBadge.textContent = `${n} selecionado(s)`;
+        const hasAny = n > 0;
+        if (btnConfirm) btnConfirm.disabled = !hasAny || !personSel || !personSel.value;
+        if (btnUnknown) btnUnknown.disabled = !hasAny;
+        if (btnClear) btnClear.disabled = !hasAny;
+        if (selectAll) {
+            selectAll.checked = n > 0 && n === boxes.length;
+            selectAll.indeterminate = n > 0 && n < boxes.length;
+        }
+    }
+
+    boxes.forEach((b) => b.addEventListener("change", refreshState));
+    selectAll?.addEventListener("change", () => {
+        boxes.forEach((b) => { b.checked = selectAll.checked; });
+        refreshState();
+    });
+    btnClear?.addEventListener("click", () => {
+        boxes.forEach((b) => { b.checked = false; });
+        refreshState();
+    });
+
+    async function submitBatch(asPerson) {
+        const ids = selectedIds();
+        if (!ids.length) return;
+        const pessoaId = asPerson && personSel && personSel.value ? parseInt(personSel.value, 10) : null;
+        const acaoLabel = pessoaId ? "confirmar a pessoa selecionada" : "marcar como desconhecido";
+        if (!(await uiConfirmar(`Deseja ${acaoLabel} em ${ids.length} evento(s)?`))) return;
+        try {
+            await window.apiFetch("/api/eventos/revisar-lote", {
+                method: "POST",
+                body: JSON.stringify({ evento_ids: ids, pessoa_id: pessoaId })
+            });
+            location.reload();
+        } catch (err) {
+            uiErro(err.message);
+        }
+    }
+
+    btnConfirm?.addEventListener("click", () => submitBatch(true));
+    btnUnknown?.addEventListener("click", () => submitBatch(false));
+    refreshState();
+})();
+</script>
 {% endif %}
 {% endblock %}

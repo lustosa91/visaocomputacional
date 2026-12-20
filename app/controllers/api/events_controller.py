@@ -11,7 +11,7 @@ from sqlmodel import Session
 
 from app.db.session import get_session
 from app.models.entities import Evento, Usuario
-from app.models.schemas import EventReviewRequest
+from app.models.schemas import EventBatchReviewRequest, EventReviewRequest
 from app.security.csrf import verify_csrf
 from app.security.deps import (
     cameras_permitidas,
@@ -19,7 +19,12 @@ from app.security.deps import (
     require_user,
     safe_resolve_under_data_dir,
 )
-from app.services.events_service import get_event_detail, list_events, review_event
+from app.services.events_service import (
+    get_event_detail,
+    list_events,
+    review_event,
+    review_events_batch,
+)
 
 router = APIRouter(prefix="/api/eventos", tags=["eventos"])
 
@@ -52,6 +57,26 @@ def api_list_events(
         page=page,
         page_size=page_size,
     )
+
+
+@router.post("/revisar-lote")
+def api_review_events_batch(
+    payload: EventBatchReviewRequest,
+    request: Request,
+    _: None = Depends(verify_csrf),
+    admin: Usuario = Depends(require_admin),
+    session: Session = Depends(get_session),
+) -> dict:
+    count = review_events_batch(
+        session=session,
+        evento_ids=payload.evento_ids,
+        pessoa_id=payload.pessoa_id,
+        admin_id=admin.id,
+    )
+    eval_svc = getattr(request.app.state, "eval_service", None)
+    if eval_svc is not None:
+        eval_svc.schedule_debounced()
+    return {"status": "ok", "atualizados": count}
 
 
 @router.get("/{evento_id}")

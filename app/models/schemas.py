@@ -180,6 +180,11 @@ class EventReviewRequest(BaseModel):
     pessoa_id: Optional[int] = None
 
 
+class EventBatchReviewRequest(BaseModel):
+    evento_ids: list[int] = Field(min_length=1, max_length=200)
+    pessoa_id: Optional[int] = None
+
+
 class FaceLabelRequest(BaseModel):
     rosto_ids: list[int] = Field(min_length=1, max_length=200)
     pessoa_id: int
