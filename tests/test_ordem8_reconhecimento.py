@@ -158,3 +158,57 @@ def test_label_faces_warns_low_quality_outlier_and_enforces_200_limit(app_client
         headers={"X-CSRF-Token": csrf},
     )
     assert r_too_many.status_code == 422
+
+
+def _rosto(valido: bool, marcador: int) -> DetectedFace:
+    return DetectedFace(
+        bbox=[50.0, 50.0, 150.0, 150.0],
+        det_score=0.92,
+        kps=[[75.0, 80.0], [125.0, 80.0], [100.0, 100.0], [80.0, 130.0], [120.0, 130.0]],
+        embedding=make_unit_vec(marcador),
+        embedding_cinza=None,
+        sharpness=100.0,
+        yaw_ratio=0.5 if valido else 0.1,
+        quality_score=0.9 if valido else 0.4,
+        is_valid=valido,
+        invalid_reasons=[] if valido else ["pose_invalida"],
+    )
+
+
+def _confirmar(tracker, gal, rosto, t0: float):
+    frame = np.zeros((200, 200, 3), dtype=np.uint8)
+    eventos = []
+    for i in range(6):
+        evs, _ = tracker.process_detections([rosto], frame, gal, "dia", 0.45, now_mono=t0 + i)
+        eventos.extend(evs)
+    tracker.clear_tracks()
+    return eventos
+
+
+def test_rosto_borrado_nao_silencia_alerta_de_desconhecido_nitido():
+    """Caso real: rosto borrado (era o morador) alertou e o desconhecido nítido 94 s depois ficou mudo."""
+    gal = _gallery_with_person(1, "Maria", make_unit_vec(1))
+    tracker = FaceTracker(confirm_window=8, confirm_min_votes=5, alert_cooldown_seconds=120)
+
+    borrado = _confirmar(tracker, gal, _rosto(False, 99), t0=0.0)
+    assert len(borrado) == 1 and borrado[0].pessoa_nome == "Não identificado"
+    assert borrado[0].should_notify
+
+    nitido = _confirmar(tracker, gal, _rosto(True, 50), t0=94.0)
+    assert len(nitido) == 1 and nitido[0].pessoa_nome is None
+    assert nitido[0].should_notify, "desconhecido nítido deve alertar mesmo após alerta de rosto borrado"
+
+    # Cooldown continua valendo dentro de cada tipo.
+    outro_borrado = _confirmar(tracker, gal, _rosto(False, 98), t0=100.0)
+    assert len(outro_borrado) == 1 and not outro_borrado[0].should_notify
+    outro_nitido = _confirmar(tracker, gal, _rosto(True, 51), t0=160.0)
+    assert len(outro_nitido) == 1 and not outro_nitido[0].should_notify
+
+
+def test_desfazer_evento_restaura_estado_do_tipo_certo():
+    gal = _gallery_with_person(1, "Maria", make_unit_vec(1))
+    tracker = FaceTracker(confirm_window=8, confirm_min_votes=5)
+    ev = _confirmar(tracker, gal, _rosto(True, 50), t0=0.0)[0]
+    tracker.desfazer_evento(ev)
+    assert tracker.last_unknown_alert_at == {} and tracker.last_unknown_event_at == {}
+    assert _confirmar(tracker, gal, _rosto(True, 51), t0=10.0)[0].should_notify

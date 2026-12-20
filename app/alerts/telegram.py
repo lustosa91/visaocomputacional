@@ -79,6 +79,7 @@ class TelegramNotifier:
                 # Segundo envio, só com o rosto ampliado (o quadro inteiro deixa o rosto pequeno).
                 # Se falhar não refaz o alerta principal: ele já foi entregue.
                 recorte = Path(payload.get("recorte_path", "") or "")
+                rosto_enviado = False
                 if recorte.is_file():
                     try:
                         with recorte.open("rb") as fh:
@@ -91,8 +92,17 @@ class TelegramNotifier:
                                 files={"photo": (recorte.name, fh, "image/jpeg")},
                             )
                         r2.raise_for_status()
+                        rosto_enviado = True
                     except Exception as exc:
                         logger.warning("Rosto não enviado ao Telegram: %s", mask_secret_url(str(exc)))
+                else:
+                    logger.warning("Alerta sem recorte do rosto (arquivo ausente) no evento %s", event_id)
+                logger.info(
+                    "Alerta do Telegram entregue: evento %s, cena=%s, rosto=%s",
+                    event_id,
+                    "foto" if snapshot_path.is_file() else "texto",
+                    "sim" if rosto_enviado else "não",
+                )
                 return True
         except Exception as exc:
             logger.error("Falha ao enviar alerta no Telegram: %s", mask_secret_url(str(exc)))

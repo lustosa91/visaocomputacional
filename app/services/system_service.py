@@ -230,10 +230,18 @@ def read_system_logs(
     linhas: int = 300,
 ) -> list[str]:
     linhas = max(1, min(2000, linhas))
-    log_file = settings.logs_dir / "app.log"
-    if not log_file.exists():
-        return []
-    raw_lines = log_file.read_text(encoding="utf-8", errors="replace").splitlines()
+    from app.logging_config import arquivos_de_log
+
+    raw_lines: list[str] = []
+    # Do mais recente para trás até juntar linhas suficientes (um arquivo por dia).
+    for log_file in reversed(arquivos_de_log(settings.logs_dir)):
+        try:
+            texto_arquivo = log_file.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        raw_lines = texto_arquivo.splitlines() + raw_lines
+        if len(raw_lines) >= linhas * 5:
+            break
     filtered = []
     for ln in raw_lines:
         if nivel and f"| {nivel.upper()}" not in ln:

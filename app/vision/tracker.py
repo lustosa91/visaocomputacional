@@ -50,7 +50,7 @@ class ConfirmedEvent:
     best_face: DetectedFace
     best_frame: np.ndarray
     # Estado do tracker antes de decidir este evento; permite desfazer se a gravação falhar.
-    estado_anterior: tuple[float | None, float | None] | None = None
+    estado_anterior: tuple[bool, float | None, float | None] | None = None
 
 
 @dataclass
@@ -145,7 +145,6 @@ class FaceTracker:
         unknown_event_interval_seconds: float = 60.0,
     ) -> None:
         self.unknown_event_interval_seconds = unknown_event_interval_seconds
-        self.last_unknown_event_at: float | None = None
         self.iou_min = iou_min
         self.max_age_seconds = max_age_seconds
         self.confirm_window = confirm_window
@@ -156,13 +155,23 @@ class FaceTracker:
 
         self._next_id = 1
         self.tracks: dict[int, FaceTrack] = {}
-        self.last_unknown_alert_at: float | None = None
+        # Janela de agrupamento e cooldown de desconhecido, separados por tipo de rosto:
+        # chave False = rosto comparável com a galeria; True = só perfil/borrado ("Não identificado").
+        # Um rosto borrado (que muitas vezes é de um morador) não pode silenciar o alerta de um
+        # rosto desconhecido nítido logo em seguida.
+        self.last_unknown_event_at: dict[bool, float] = {}
+        self.last_unknown_alert_at: dict[bool, float] = {}
         self.last_recognized_at: dict[int, float] = {}
 
     def desfazer_evento(self, ev: ConfirmedEvent) -> None:
         """Restaura cooldown/intervalo quando o evento não pôde ser gravado (não perder o alerta)."""
         if ev.tipo == "desconhecido" and ev.estado_anterior is not None:
-            self.last_unknown_alert_at, self.last_unknown_event_at = ev.estado_anterior
+            chave, alerta, evento = ev.estado_anterior
+            for estado, valor in ((self.last_unknown_alert_at, alerta), (self.last_unknown_event_at, evento)):
+                if valor is None:
+                    estado.pop(chave, None)
+                else:
+                    estado[chave] = valor
 
     def clear_tracks(self) -> None:
         """Descarta todos os tracks ativos (usado na transição dia/noite)."""
@@ -307,32 +316,34 @@ class FaceTracker:
                 # Sem galeria mínima todo rosto seria "desconhecido": não é informação útil.
                 if not gallery.has_minimum_gallery():
                     continue
+                unk_votes = [v for v in track.votes if v.is_unknown]
+                all_invalid = bool(unk_votes) and all(v.invalid_face for v in unk_votes)
                 # Mesmo desconhecido parado/intermitente reaparece como novo track a cada poucos
                 # segundos: agrupa num único evento dentro da janela (o alerta já tem cooldown).
+                ultimo_evento = self.last_unknown_event_at.get(all_invalid)
                 if (
-                    self.last_unknown_event_at is not None
-                    and (now_mono - self.last_unknown_event_at) < self.unknown_event_interval_seconds
+                    ultimo_evento is not None
+                    and (now_mono - ultimo_evento) < self.unknown_event_interval_seconds
                 ):
                     continue
-                estado_anterior = (self.last_unknown_alert_at, self.last_unknown_event_at)
-                self.last_unknown_event_at = now_mono
+                ultimo_alerta = self.last_unknown_alert_at.get(all_invalid)
+                estado_anterior = (all_invalid, ultimo_alerta, ultimo_evento)
+                self.last_unknown_event_at[all_invalid] = now_mono
                 in_schedule = is_within_alert_schedule(
                     alert_schedule,
                     dt_utc=now_utc or utc_now(),
                     tz_name=tz_name,
                 )
                 in_cooldown = (
-                    self.last_unknown_alert_at is not None
-                    and (now_mono - self.last_unknown_alert_at) < self.alert_cooldown_seconds
+                    ultimo_alerta is not None
+                    and (now_mono - ultimo_alerta) < self.alert_cooldown_seconds
                 )
                 should_notify = alerts_enabled and in_schedule and not in_cooldown
                 if should_notify:
-                    self.last_unknown_alert_at = now_mono
+                    self.last_unknown_alert_at[all_invalid] = now_mono
 
                 # Melhor score entre os votos de desconhecido (não mistura votos reconhecidos).
-                unk_votes = [v for v in track.votes if v.is_unknown]
                 best_score = max((v.score for v in unk_votes), default=match_score)
-                all_invalid = bool(unk_votes) and all(v.invalid_face for v in unk_votes)
                 confirmed.append(
                     ConfirmedEvent(
                         tipo="desconhecido",
