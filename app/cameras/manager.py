@@ -157,6 +157,13 @@ class CameraManager:
     def get_provider_name(self) -> str:
         return self._worker.get_provider_name() if self._worker is not None else "desabilitado"
 
+    def get_worker_health(self) -> dict:
+        """Estado do worker de inferência (para /api/sistema)."""
+        w = self._worker
+        if w is None:
+            return {"ativo": False, "reinicios": 0, "ultimo_erro": None}
+        return {"ativo": w.is_alive(), "reinicios": w.reinicios, "ultimo_erro": w.ultimo_erro}
+
     def set_suggested_ip(self, camera_id: int, new_ip: Optional[str]) -> None:
         with self._lock:
             cap = self._captures.get(camera_id)

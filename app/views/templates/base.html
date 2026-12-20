@@ -21,9 +21,9 @@
         <span class="fs-5 fw-semibold text-truncate">{{ nome_sistema or 'Visão Casa' }}</span>
     </a>
 
-    <div class="card bg-secondary bg-opacity-25 border-0 mb-3">
+    <div class="card bg-secondary bg-opacity-50 border-0 mb-3 text-white">
         <div class="card-body py-2 px-3 small d-flex align-items-center justify-content-between">
-            <span><i class="bi bi-camera-video me-1"></i> Câmeras</span>
+            <span class="fw-semibold text-white"><i class="bi bi-camera-video me-1"></i> Câmeras</span>
             <span class="badge {% if cam_counts.total > 0 and cam_counts.online == cam_counts.total %}text-bg-success{% elif cam_counts.online > 0 %}text-bg-warning{% else %}text-bg-secondary{% endif %}">
                 {{ cam_counts.online }}/{{ cam_counts.total }} online
             </span>

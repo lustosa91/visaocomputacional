@@ -52,6 +52,9 @@ class InferenceWorker(threading.Thread):
         self._actual_fps: dict[int, float] = {}
         self._provider_onnx = "desconhecido"
         self._gallery_ready = False
+        self._falhas_por_camera: dict[int, int] = {}
+        self.ultimo_erro: Optional[str] = None
+        self.reinicios = 0
 
     def stop(self) -> None:
         self._stop_event.set()
@@ -175,12 +178,37 @@ class InferenceWorker(threading.Thread):
             self.on_event_created(payload)
 
     def run(self) -> None:
-        try:
-            face_engine = self._face_engine_factory(self.settings)
-            self._provider_onnx = face_engine.provider_name
-        except Exception as exc:
-            logger.exception("Falha ao inicializar FaceEngine no InferenceWorker: %s", exc)
-            return
+        """Executa o laço de análise; se ele falhar de forma inesperada, reinicia com backoff.
+
+        Uma exceção não tratada não pode derrubar o reconhecimento de todas as câmeras
+        (a thread é única e compartilhada).
+        """
+        espera = 2.0
+        while not self._stop_event.is_set():
+            inicio = time.monotonic()
+            try:
+                self._run_once()
+                return
+            except Exception as exc:
+                self.ultimo_erro = f"{type(exc).__name__}: {exc}"
+                self.reinicios += 1
+                logger.exception("InferenceWorker falhou; reiniciando em %.0fs: %s", espera, exc)
+            # Se rodou estável por um tempo, zera o backoff.
+            espera = 2.0 if (time.monotonic() - inicio) > 60.0 else min(espera * 2, 30.0)
+            self._stop_event.wait(espera)
+
+    def _registrar_falha(self, cam_id: int, exc: Exception) -> None:
+        """Registra falha isolada de uma câmera sem interromper as demais."""
+        n = self._falhas_por_camera.get(cam_id, 0) + 1
+        self._falhas_por_camera[cam_id] = n
+        self.ultimo_erro = f"câmera #{cam_id}: {type(exc).__name__}: {exc}"
+        # Loga com traceback nas primeiras falhas e depois de tempos em tempos (evita inundar o log).
+        if n <= 3 or n % 100 == 0:
+            logger.exception("Erro ao analisar a câmera #%d (falha %d): %s", cam_id, n, exc)
+
+    def _run_once(self) -> None:
+        face_engine = self._face_engine_factory(self.settings)
+        self._provider_onnx = face_engine.provider_name
 
         with Session(self.engine) as session:
             self._gallery.reload_from_db(session, face_engine.model_name)
@@ -239,60 +267,65 @@ class InferenceWorker(threading.Thread):
                 if (now_mono - last_at) < interval:
                     continue
 
-                frame, frame_ts, mode, active_for_analysis = cap.get_latest_for_inference()
-                if frame is None or frame_ts <= 0 or not active_for_analysis:
-                    continue
+                try:
+                    frame, frame_ts, mode, active_for_analysis = cap.get_latest_for_inference()
+                    if frame is None or frame_ts <= 0 or not active_for_analysis:
+                        continue
 
-                self._last_analysis_at[cam_id] = now_mono
-                did_work = True
+                    self._last_analysis_at[cam_id] = now_mono
+                    did_work = True
 
-                prev_mode = self._last_mode.get(cam_id)
-                if prev_mode is not None and prev_mode != mode:
-                    tr = self._trackers.get(cam_id)
-                    if tr is not None:
-                        tr.clear_tracks()
-                self._last_mode[cam_id] = mode
+                    prev_mode = self._last_mode.get(cam_id)
+                    if prev_mode is not None and prev_mode != mode:
+                        tr = self._trackers.get(cam_id)
+                        if tr is not None:
+                            tr.clear_tracks()
+                    self._last_mode[cam_id] = mode
 
-                faces = face_engine.detect_faces(frame, mode=mode, extract_gray_embedding=False)
-                fh, fw = frame.shape[:2]
-                zone_mask = cap._zone_mask
-                filtered_faces = [
-                    f for f in faces
-                    if zone_mask.contains_bbox_center(f.bbox, fw, fh)
-                ]
+                    faces = face_engine.detect_faces(frame, mode=mode, extract_gray_embedding=False)
+                    fh, fw = frame.shape[:2]
+                    zone_mask = cap._zone_mask
+                    filtered_faces = [
+                        f for f in faces
+                        if zone_mask.contains_bbox_center(f.bbox, fw, fh)
+                    ]
 
-                tracker = self._get_tracker(cam_id, dyn_cfg)
-                threshold = (
-                    float(dyn_cfg["recognition_threshold_night"])
-                    if mode == "noite"
-                    else float(dyn_cfg["recognition_threshold"])
-                )
-                global_sched = str(
-                    dyn_cfg.get("agenda_alertas_global") or dyn_cfg.get("alert_schedule") or ""
-                )
-                cam_sched = cap.agenda_alertas if cap.agenda_alertas is not None else global_sched
-                alerts_on = bool(dyn_cfg["alerts_enabled"]) and cap.alertas_ativos
+                    tracker = self._get_tracker(cam_id, dyn_cfg)
+                    threshold = (
+                        float(dyn_cfg["recognition_threshold_night"])
+                        if mode == "noite"
+                        else float(dyn_cfg["recognition_threshold"])
+                    )
+                    global_sched = str(
+                        dyn_cfg.get("agenda_alertas_global") or dyn_cfg.get("alert_schedule") or ""
+                    )
+                    cam_sched = cap.agenda_alertas if cap.agenda_alertas is not None else global_sched
+                    alerts_on = bool(dyn_cfg["alerts_enabled"]) and cap.alertas_ativos
 
-                events, anns = tracker.process_detections(
-                    faces=filtered_faces,
-                    frame=frame,
-                    gallery=self._gallery,
-                    mode=mode,
-                    threshold=threshold,
-                    now_mono=now_mono,
-                    alerts_enabled=alerts_on,
-                    alert_schedule=cam_sched,
-                    registrar_reconhecidos=bool(dyn_cfg["registrar_reconhecidos"]),
-                    tz_name=self.settings.timezone,
-                )
-                cap.set_annotations(anns, time.monotonic())
-                fps_counters[cam_id] = fps_counters.get(cam_id, 0) + 1
+                    events, anns = tracker.process_detections(
+                        faces=filtered_faces,
+                        frame=frame,
+                        gallery=self._gallery,
+                        mode=mode,
+                        threshold=threshold,
+                        now_mono=now_mono,
+                        alerts_enabled=alerts_on,
+                        alert_schedule=cam_sched,
+                        registrar_reconhecidos=bool(dyn_cfg["registrar_reconhecidos"]),
+                        tz_name=self.settings.timezone,
+                    )
+                    cap.set_annotations(anns, time.monotonic())
+                    fps_counters[cam_id] = fps_counters.get(cam_id, 0) + 1
 
-                for ev in events:
-                    try:
-                        self._persist_event(cap, ev, face_engine.model_name)
-                    except Exception as exc:
-                        logger.exception("Erro ao persistir evento da câmera #%d: %s", cam_id, exc)
+                    for ev in events:
+                        try:
+                            self._persist_event(cap, ev, face_engine.model_name)
+                        except Exception as exc:
+                            logger.exception("Erro ao persistir evento da câmera #%d: %s", cam_id, exc)
+                except Exception as exc:
+                    self._registrar_falha(cam_id, exc)
+                else:
+                    self._falhas_por_camera.pop(cam_id, None)
 
             if (now_mono - fps_win_start) >= 5.0:
                 elapsed = now_mono - fps_win_start

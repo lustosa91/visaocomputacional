@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from datetime import datetime, time, timezone
 from zoneinfo import ZoneInfo
 
@@ -59,9 +60,14 @@ def is_within_alert_schedule(
         return True
 
     for item in ranges:
-        start_s, end_s = item.split("-", 1)
-        start_t = _parse_hhmm(start_s)
-        end_t = _parse_hhmm(end_s)
+        try:
+            start_s, end_s = item.split("-", 1)
+            start_t = _parse_hhmm(start_s)
+            end_t = _parse_hhmm(end_s)
+        except ValueError:
+            # Agenda corrompida: melhor alertar sempre do que derrubar a análise ou perder alertas.
+            logging.getLogger(__name__).warning("Faixa de agenda inválida ignorada: %r", item)
+            return True
 
         if start_t <= end_t:
             if start_t <= local_t <= end_t:

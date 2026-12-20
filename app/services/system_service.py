@@ -209,6 +209,11 @@ def get_system_status(settings: Settings, camera_manager) -> dict[str, Any]:
         "onnxruntime": ort.__version__,
         "insightface": getattr(insightface, "__version__", "—"),
         "provider_onnx": camera_manager.get_provider_name() if camera_manager else "desabilitado",
+        "worker_inferencia": (
+            camera_manager.get_worker_health()
+            if camera_manager
+            else {"ativo": False, "reinicios": 0, "ultimo_erro": None}
+        ),
         "uptime_segundos": uptime_s,
         "cpu_pct": psutil.cpu_percent(interval=None),
         "ram_proc_mb": round(proc.memory_info().rss / (1024 * 1024), 1),

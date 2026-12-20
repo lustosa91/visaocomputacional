@@ -166,7 +166,10 @@ class CameraCaptureThread(threading.Thread):
             snap = self.get_status_snapshot()
             logger.info("Câmera #%d (%s): status=%s", self.camera_id, self.camera_name, new_status)
             if self.on_status_change is not None:
-                self.on_status_change({"type": "camera_status", **snap})
+                try:
+                    self.on_status_change({"type": "camera_status", **snap})
+                except Exception:
+                    logger.exception("Callback on_status_change falhou (câmera #%d)", self.camera_id)
 
     def _resolve_stream_url_and_transport(self) -> tuple[Optional[str], str, bool]:
         with Session(self.engine) as session:
@@ -235,102 +238,130 @@ class CameraCaptureThread(threading.Thread):
         if elapsed > 600.0 and not self._offline_notified:
             self._offline_notified = True
             if self.on_offline_long is not None:
-                self.on_offline_long(self.camera_id, self.camera_name)
+                try:
+                    self.on_offline_long(self.camera_id, self.camera_name)
+                except Exception:
+                    logger.exception("Callback on_offline_long falhou (câmera #%d)", self.camera_id)
 
     def run(self) -> None:
+        """Reinicia o laço de captura se ele falhar de forma inesperada (a câmera volta sozinha)."""
+        espera = 2.0
+        while not self._stop_event.is_set():
+            inicio = time.monotonic()
+            try:
+                self._run_loop()
+                return
+            except Exception as exc:
+                self._consecutive_failures += 1
+                logger.exception(
+                    "Captura da câmera #%d (%s) falhou; reiniciando em %.0fs: %s",
+                    self.camera_id,
+                    self.camera_name,
+                    espera,
+                    exc,
+                )
+            espera = 2.0 if (time.monotonic() - inicio) > 60.0 else min(espera * 2, 30.0)
+            self._stop_event.wait(espera)
+
+    def _run_loop(self) -> None:
         backoff = 1.0
         frames_count = 0
         fps_window_start = time.monotonic()
         live_interval = 1.0 / max(1.0, float(self.settings.live_fps))
         cap: Optional[cv2.VideoCapture] = None
 
-        while not self._stop_event.is_set():
-            if cap is None or not cap.isOpened():
-                self._check_offline_timers(time.monotonic())
-                url, tr, is_webcam = self._resolve_stream_url_and_transport()
-                if not url:
-                    if self._stop_event.wait(min(30.0, backoff)):
-                        break
-                    backoff = min(30.0, backoff * 2.0)
-                    continue
+        try:
+            while not self._stop_event.is_set():
+                if cap is None or not cap.isOpened():
+                    self._check_offline_timers(time.monotonic())
+                    url, tr, is_webcam = self._resolve_stream_url_and_transport()
+                    if not url:
+                        if self._stop_event.wait(min(30.0, backoff)):
+                            break
+                        backoff = min(30.0, backoff * 2.0)
+                        continue
 
-                cap = open_capture(url, transporte=tr, is_webcam=is_webcam)
-                if not cap.isOpened():
+                    cap = open_capture(url, transporte=tr, is_webcam=is_webcam)
+                    if not cap.isOpened():
+                        cap.release()
+                        cap = None
+                        self._consecutive_failures += 1
+                        if self._stop_event.wait(backoff):
+                            break
+                        backoff = min(30.0, backoff * 2.0)
+                        continue
+
+                    self._motion.reset(grace_seconds=2.0, now_mono=time.monotonic())
+
+                ok, frame = cap.read()
+                now_mono = time.monotonic()
+
+                if (not ok or frame is None) and self.driver_id == "arquivo":
+                    cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
+                    ok, frame = cap.read()
+
+                if not ok or frame is None:
                     cap.release()
                     cap = None
                     self._consecutive_failures += 1
+                    self._check_offline_timers(now_mono)
                     if self._stop_event.wait(backoff):
                         break
                     backoff = min(30.0, backoff * 2.0)
                     continue
 
-                self._motion.reset(grace_seconds=2.0, now_mono=time.monotonic())
+                backoff = 1.0
+                self._consecutive_failures = 0
+                self._last_frame_ok_mono = now_mono
+                self._offline_notified = False
+                self._ip_sugerido = None
 
-            ok, frame = cap.read()
-            now_mono = time.monotonic()
-
-            if (not ok or frame is None) and self.driver_id == "arquivo":
-                cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
-                ok, frame = cap.read()
-
-            if not ok or frame is None:
-                cap.release()
-                cap = None
-                self._consecutive_failures += 1
-                self._check_offline_timers(now_mono)
-                if self._stop_event.wait(backoff):
-                    break
-                backoff = min(30.0, backoff * 2.0)
-                continue
-
-            backoff = 1.0
-            self._consecutive_failures = 0
-            self._last_frame_ok_mono = now_mono
-            self._offline_notified = False
-            self._ip_sugerido = None
-
-            frames_count += 1
-            if now_mono - fps_window_start >= 2.0:
-                fps_val = frames_count / (now_mono - fps_window_start)
-                frames_count = 0
-                fps_window_start = now_mono
-            else:
-                fps_val = None
-
-            # Modo dia/noite e movimento (~5 fps)
-            if (now_mono - self._last_motion_at) >= 0.2:
-                self._last_motion_at = now_mono
-                if self.modo_noturno == "automatico":
-                    _, switched, in_grace = self._mode_detector.update(frame, now_mono)
-                    if switched:
-                        self._motion.set_ignore_until(now_mono + self.settings.mode_switch_grace_seconds)
-                    eff_mode = self._mode_detector.current_mode
+                frames_count += 1
+                if now_mono - fps_window_start >= 2.0:
+                    fps_val = frames_count / (now_mono - fps_window_start)
+                    frames_count = 0
+                    fps_window_start = now_mono
                 else:
-                    eff_mode = self.get_effective_mode()
+                    fps_val = None
 
-                if self.movimento_ativo:
-                    self._analisando = self._motion.update(frame, eff_mode, now_mono)
-                else:
-                    self._analisando = self.analisar_rostos
+                # Modo dia/noite e movimento (~5 fps)
+                if (now_mono - self._last_motion_at) >= 0.2:
+                    self._last_motion_at = now_mono
+                    if self.modo_noturno == "automatico":
+                        _, switched, in_grace = self._mode_detector.update(frame, now_mono)
+                        if switched:
+                            self._motion.set_ignore_until(now_mono + self.settings.mode_switch_grace_seconds)
+                        eff_mode = self._mode_detector.current_mode
+                    else:
+                        eff_mode = self.get_effective_mode()
 
-            h, w = frame.shape[:2]
-            with self._lock:
-                self._latest_frame = frame
-                self._latest_ts_mono = now_mono
-                self._latest_utc = utc_now()
-                self._resolution = (w, h)
-                if fps_val is not None:
-                    self._fps_capture = fps_val
+                    if self.movimento_ativo:
+                        self._analisando = self._motion.update(frame, eff_mode, now_mono)
+                    else:
+                        self._analisando = self.analisar_rostos
 
-            self._set_status("online")
+                h, w = frame.shape[:2]
+                with self._lock:
+                    self._latest_frame = frame
+                    self._latest_ts_mono = now_mono
+                    self._latest_utc = utc_now()
+                    self._resolution = (w, h)
+                    if fps_val is not None:
+                        self._fps_capture = fps_val
 
-            if (now_mono - self._last_live_at) >= live_interval:
-                self._last_live_at = now_mono
-                self._update_live_jpeg(frame, now_mono)
+                self._set_status("online")
 
-            if self.driver_id == "arquivo":
-                self._stop_event.wait(0.03)
+                if (now_mono - self._last_live_at) >= live_interval:
+                    self._last_live_at = now_mono
+                    self._update_live_jpeg(frame, now_mono)
 
-        if cap is not None:
-            cap.release()
+                if self.driver_id == "arquivo":
+                    self._stop_event.wait(0.03)
+
+        finally:
+            if cap is not None:
+                try:
+                    cap.release()
+                except Exception:
+                    logger.debug("Falha ao liberar captura da câmera #%d", self.camera_id)
         logger.info("CaptureThread da câmera #%d (%s) finalizada.", self.camera_id, self.camera_name)

@@ -5,7 +5,9 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+
+from app.config import _validate_schedule_format as validar_agenda
 
 
 class LoginRequest(BaseModel):
@@ -82,6 +84,13 @@ class CameraPayload(BaseModel):
     agenda_alertas: Optional[str] = None
     zonas: Optional[str] = None
 
+    @field_validator("agenda_alertas")
+    @classmethod
+    def _agenda_valida(cls, v: Optional[str]) -> Optional[str]:
+        if v is not None and v.strip():
+            validar_agenda(v)
+        return v
+
 
 class CameraUpdatePayload(BaseModel):
     nome: Optional[str] = Field(default=None, min_length=1, max_length=40)
@@ -107,6 +116,13 @@ class CameraUpdatePayload(BaseModel):
     alertas_ativos: Optional[bool] = None
     agenda_alertas: Optional[str] = None
     zonas: Optional[str] = None
+
+    @field_validator("agenda_alertas")
+    @classmethod
+    def _agenda_valida(cls, v: Optional[str]) -> Optional[str]:
+        if v is not None and v.strip():
+            validar_agenda(v)
+        return v
 
 
 class CameraTestPayload(BaseModel):
