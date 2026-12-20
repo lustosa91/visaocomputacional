@@ -21,6 +21,7 @@ class VoteRecord:
     pessoa_id: int | None
     pessoa_nome: str | None
     score: float
+    invalid_face: bool = False
 
 
 @dataclass
@@ -233,16 +234,28 @@ class FaceTracker:
 
         for face in faces:
             if not face.is_valid:
-                continue
+                # Ignora detecções muito fracas/ruído, mas acompanha rostos reais de perfil/borrados.
+                if "baixa_confianca" in face.invalid_reasons or face.det_score < 0.5:
+                    continue
+                label = "Não identificado"
+                match_recognized = False
+                match_pid = None
+                match_nome = None
+                match_score = 0.0
+            else:
+                match = gallery.match(face.embedding, mode=mode, threshold=threshold)
+                label = match.pessoa_nome if match.recognized and match.pessoa_nome else "Desconhecido"
+                match_recognized = match.recognized
+                match_pid = match.pessoa_id if match.recognized else None
+                match_nome = match.pessoa_nome if match.recognized else None
+                match_score = match.score
 
-            match = gallery.match(face.embedding, mode=mode, threshold=threshold)
-            label = match.pessoa_nome if match.recognized and match.pessoa_nome else "Desconhecido"
             annotations.append(
                 FrameAnnotation(
                     bbox=face.bbox,
                     label=label,
-                    score=match.score,
-                    recognized=match.recognized,
+                    score=match_score,
+                    recognized=match_recognized,
                 )
             )
 
@@ -268,17 +281,18 @@ class FaceTracker:
                 track.best_face = face
                 track.best_frame = frame.copy()
                 track.best_label = label
-                track.best_score = match.score
+                track.best_score = match_score
 
             if track.decided:
                 continue
 
             track.votes.append(
                 VoteRecord(
-                    is_unknown=not match.recognized,
-                    pessoa_id=match.pessoa_id if match.recognized else None,
-                    pessoa_nome=match.pessoa_nome if match.recognized else None,
-                    score=match.score,
+                    is_unknown=not match_recognized,
+                    pessoa_id=match_pid,
+                    pessoa_nome=match_nome,
+                    score=match_score,
+                    invalid_face=not face.is_valid,
                 )
             )
 
@@ -316,12 +330,14 @@ class FaceTracker:
                     self.last_unknown_alert_at = now_mono
 
                 # Melhor score entre os votos de desconhecido (não mistura votos reconhecidos).
-                best_score = max((v.score for v in track.votes if v.is_unknown), default=match.score)
+                unk_votes = [v for v in track.votes if v.is_unknown]
+                best_score = max((v.score for v in unk_votes), default=match_score)
+                all_invalid = bool(unk_votes) and all(v.invalid_face for v in unk_votes)
                 confirmed.append(
                     ConfirmedEvent(
                         tipo="desconhecido",
                         pessoa_id=None,
-                        pessoa_nome=None,
+                        pessoa_nome="Não identificado" if all_invalid else None,
                         score=best_score,
                         modo=mode,
                         should_notify=should_notify,

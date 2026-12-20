@@ -22,7 +22,7 @@ from app.security.deps import (
 from app.services.faces_service import (
     accept_face_suggestions,
     ignore_faces,
-    label_faces,
+    label_faces_with_warnings,
     list_faces,
     undo_faces,
 )
@@ -105,14 +105,14 @@ async def api_label_faces(
     admin: Usuario = Depends(require_admin),
     session: Session = Depends(get_session),
 ) -> dict:
-    count = label_faces(
+    count, avisos = label_faces_with_warnings(
         session=session,
         rosto_ids=payload.rosto_ids,
         pessoa_id=payload.pessoa_id,
         admin_id=admin.id,
     )
     _schedule_post_label_tasks(request, count)
-    return {"status": "ok", "atualizados": count}
+    return {"status": "ok", "atualizados": count, "avisos": avisos}
 
 
 @router.post("/aceitar-sugestao")

@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from typing import Any
 
+import numpy as np
 from fastapi import HTTPException
 from sqlmodel import Session, select
 
-from app.models.entities import FonteFotos, Foto, Pessoa, Rosto
+from app.models.entities import FonteFotos, Foto, Pessoa, Rosto, bytes_to_embedding
 from app.services.audit_service import log_audit
 from app.services.config_service import increment_gallery_version
 from app.timeutil import utc_now
@@ -121,10 +122,10 @@ def _load_and_validate_batch(
     rosto_ids: list[int],
     action: str,
 ) -> list[Rosto]:
-    if not rosto_ids or len(rosto_ids) > 500:
+    if not rosto_ids or len(rosto_ids) > 200:
         raise HTTPException(
             status_code=400,
-            detail="Informe entre 1 e 500 IDs de rostos.",
+            detail="Informe entre 1 e 200 IDs de rostos.",
         )
 
     unique_ids = list(dict.fromkeys(rosto_ids))
@@ -157,17 +158,47 @@ def _load_and_validate_batch(
     return faces
 
 
-def label_faces(
+def label_faces_with_warnings(
     session: Session,
     rosto_ids: list[int],
     pessoa_id: int,
     admin_id: int,
-) -> int:
+) -> tuple[int, list[str]]:
     person = session.get(Pessoa, pessoa_id)
     if person is None:
         raise HTTPException(status_code=404, detail="Pessoa não encontrada.")
 
     faces = _load_and_validate_batch(session, rosto_ids, "rotular")
+    avisos: list[str] = []
+    low_q = [f.id for f in faces if f.status == "baixa_qualidade"]
+    if low_q:
+        avisos.append(
+            f"{len(low_q)} rosto(s) de baixa qualidade rotulado(s); "
+            "podem reduzir a precisão do reconhecimento."
+        )
+
+    existing_faces = session.exec(
+        select(Rosto.embedding).where(
+            Rosto.pessoa_id == pessoa_id,
+            Rosto.status == "rotulado",
+        )
+    ).all()
+    if existing_faces:
+        embs = [bytes_to_embedding(b) for b in existing_faces]
+        centroid = np.mean(embs, axis=0)
+        norm = float(np.linalg.norm(centroid))
+        if norm > 0:
+            centroid = centroid / norm
+            outliers = [
+                f.id
+                for f in faces
+                if float(np.dot(bytes_to_embedding(f.embedding), centroid)) < 0.35
+            ]
+            if outliers:
+                avisos.append(
+                    f"{len(outliers)} rosto(s) com baixa similaridade ao perfil atual de {person.nome}."
+                )
+
     now = utc_now()
     for f in faces:
         f.status = "rotulado"
@@ -185,7 +216,17 @@ def label_faces(
         detalhe={"pessoa_id": pessoa_id, "rosto_ids": [f.id for f in faces]},
     )
     session.commit()
-    return len(faces)
+    return len(faces), avisos
+
+
+def label_faces(
+    session: Session,
+    rosto_ids: list[int],
+    pessoa_id: int,
+    admin_id: int,
+) -> int:
+    count, _ = label_faces_with_warnings(session, rosto_ids, pessoa_id, admin_id)
+    return count
 
 
 def accept_face_suggestions(

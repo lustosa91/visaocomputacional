@@ -78,12 +78,20 @@ class CameraManager:
             self._captures[cam.id] = cap
             cap.start()
 
-    def _stop_capture(self, camera_id: int, timeout: float = 5.0) -> None:
+    def _stop_capture(self, camera_id: int, timeout: float = 10.0) -> Optional[CameraCaptureThread]:
         with self._lock:
             cap = self._captures.pop(camera_id, None)
         if cap is not None:
             cap.stop()
             cap.join(timeout=timeout)
+            if cap.is_alive():
+                logger.warning(
+                    "CaptureThread da câmera #%d ainda não encerrou após %.1fs; aguardando mais...",
+                    camera_id,
+                    timeout,
+                )
+                cap.join(timeout=3.0)
+        return cap
 
     def recarregar(self, camera_id: int, reconnect: bool = True) -> None:
         """Aplica mudanças em tempo de execução sem reiniciar o servidor (§4.10.4)."""
@@ -101,7 +109,7 @@ class CameraManager:
             existing.update_hot_config(cam)
             return
 
-        self._stop_capture(camera_id)
+        self._stop_capture(camera_id, timeout=10.0)
         self._start_capture(cam)
 
     def restart_all(self) -> None:

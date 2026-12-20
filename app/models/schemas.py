@@ -181,12 +181,12 @@ class EventReviewRequest(BaseModel):
 
 
 class FaceLabelRequest(BaseModel):
-    rosto_ids: list[int] = Field(min_length=1, max_length=500)
+    rosto_ids: list[int] = Field(min_length=1, max_length=200)
     pessoa_id: int
 
 
 class FaceBatchRequest(BaseModel):
-    rosto_ids: list[int] = Field(min_length=1, max_length=500)
+    rosto_ids: list[int] = Field(min_length=1, max_length=200)
 
 
 class ApplyThresholdRequest(BaseModel):

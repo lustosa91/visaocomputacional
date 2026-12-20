@@ -147,7 +147,11 @@ class InferenceWorker(threading.Thread):
             session.add(db_evento)
             session.flush()
 
-            rosto_status = "automatico" if ev.tipo == "reconhecido" else "pendente"
+            rosto_status = (
+                "automatico"
+                if ev.tipo == "reconhecido"
+                else ("baixa_qualidade" if not ev.best_face.is_valid else "pendente")
+            )
             db_rosto = Rosto(
                 uuid=face_uuid,
                 origem="evento",
@@ -326,6 +330,10 @@ class InferenceWorker(threading.Thread):
                     ]
 
                     tracker = self._get_tracker(cam_id, dyn_cfg)
+                    tracker.max_age_seconds = max(
+                        self.settings.track_max_age_seconds,
+                        3.0 * interval,
+                    )
                     threshold = (
                         float(dyn_cfg["recognition_threshold_night"])
                         if mode == "noite"
