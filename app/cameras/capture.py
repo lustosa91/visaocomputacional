@@ -93,6 +93,8 @@ class CameraCaptureThread(threading.Thread):
         self._offline_notified = False
         self._consecutive_failures = 0
         self._last_live_at = 0.0
+        self._last_live_request_mono = 0.0
+        self._last_live_generated_mono = 0.0
         self._last_motion_at = 0.0
 
     def update_hot_config(self, cam: Camera) -> None:
@@ -137,6 +139,17 @@ class CameraCaptureThread(threading.Thread):
         return self._mode_detector.current_mode
 
     def get_live_jpeg(self) -> Optional[bytes]:
+        now_mono = time.monotonic()
+        with self._live_lock:
+            self._last_live_request_mono = now_mono
+            if self._live_jpeg is not None and (now_mono - self._last_live_generated_mono) <= 1.0:
+                return self._live_jpeg
+
+        with self._lock:
+            frame = self._latest_frame.copy() if self._latest_frame is not None else None
+        if frame is not None:
+            self._update_live_jpeg(frame, now_mono)
+
         with self._live_lock:
             return self._live_jpeg
 
@@ -227,6 +240,7 @@ class CameraCaptureThread(threading.Thread):
         jpg = encode_jpeg(annotated, quality=80)
         with self._live_lock:
             self._live_jpeg = jpg
+            self._last_live_generated_mono = now_mono
 
     def _check_offline_timers(self, now_mono: float) -> None:
         elapsed = now_mono - self._last_frame_ok_mono
@@ -351,7 +365,9 @@ class CameraCaptureThread(threading.Thread):
 
                 self._set_status("online")
 
-                if (now_mono - self._last_live_at) >= live_interval:
+                with self._live_lock:
+                    has_viewer = (now_mono - self._last_live_request_mono) <= 10.0
+                if has_viewer and (now_mono - self._last_live_at) >= live_interval:
                     self._last_live_at = now_mono
                     self._update_live_jpeg(frame, now_mono)
 

@@ -111,13 +111,19 @@
     <div class="col-12 col-lg-6">
         <div class="card shadow-sm border-0">
             <div class="card-header bg-white fw-semibold">Evolução da acurácia</div>
-            <div class="card-body"><canvas id="chartHistory" height="180"></canvas></div>
+            <div class="card-body">
+                <canvas id="chartHistory" height="180"></canvas>
+                <p id="chartHistoryEmpty" class="text-muted small mb-0 d-none">Sem histórico de avaliações ainda.</p>
+            </div>
         </div>
     </div>
     <div class="col-12 col-lg-6">
         <div class="card shadow-sm border-0">
             <div class="card-header bg-white fw-semibold">Curva FAR × FRR (Dia)</div>
-            <div class="card-body"><canvas id="chartFarFrr" height="180"></canvas></div>
+            <div class="card-body">
+                <canvas id="chartFarFrr" height="180"></canvas>
+                <p id="chartFarFrrEmpty" class="text-muted small mb-0 d-none">Execute uma avaliação com dados suficientes para ver a curva FAR × FRR.</p>
+            </div>
         </div>
     </div>
 </div>
@@ -240,6 +246,9 @@ document.addEventListener("DOMContentLoaded", () => {
                 ]
             }
         });
+    } else if (document.getElementById("chartHistory")) {
+        document.getElementById("chartHistory").classList.add("d-none");
+        document.getElementById("chartHistoryEmpty")?.classList.remove("d-none");
     }
 
     const dayCurve = {{ (dia.detalhes.curva if dia and dia.detalhes.curva else [])|tojson }};
@@ -254,6 +263,9 @@ document.addEventListener("DOMContentLoaded", () => {
                 ]
             }
         });
+    } else if (document.getElementById("chartFarFrr")) {
+        document.getElementById("chartFarFrr").classList.add("d-none");
+        document.getElementById("chartFarFrrEmpty")?.classList.remove("d-none");
     }
 });
 </script>

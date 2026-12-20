@@ -6,12 +6,14 @@ import json
 import logging
 import uuid
 from typing import Any, Optional
+from urllib.parse import urlparse
 
 from fastapi import HTTPException
 from sqlmodel import Session, select
 
 from app.cameras.drivers import get_driver
 from app.cameras.drivers.base import CameraConfig
+from app.cameras.rtsp_probe import SsrfBlockedError, validate_camera_host
 from app.config import Settings
 from app.models.entities import Camera, Evento
 from app.models.schemas import CameraPayload, CameraUpdatePayload
@@ -139,6 +141,28 @@ def list_cameras(
     return list(session.exec(stmt).all())
 
 
+def _validate_camera_driver_and_host(
+    driver: str,
+    host: str | None,
+    caminho_personalizado: str | None,
+    settings: Settings,
+    *,
+    debug_status: int = 422,
+) -> None:
+    if driver == "arquivo" and not settings.debug:
+        raise HTTPException(status_code=debug_status, detail="O driver 'arquivo' exige DEBUG=true.")
+    if driver in {"webcam", "arquivo"}:
+        return
+    eff_host = (host or "").strip()
+    if not eff_host and driver == "mjpeg_http" and caminho_personalizado:
+        eff_host = urlparse(caminho_personalizado).hostname or ""
+    if eff_host:
+        try:
+            validate_camera_host(eff_host, allow_public=settings.camera_allow_public_hosts)
+        except (SsrfBlockedError, ValueError) as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
 def create_camera(
     session: Session,
     settings: Settings,
@@ -150,8 +174,13 @@ def create_camera(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    if payload.driver == "arquivo" and not settings.debug:
-        raise HTTPException(status_code=400, detail="O driver 'arquivo' exige DEBUG=true.")
+    _validate_camera_driver_and_host(
+        payload.driver,
+        payload.host,
+        payload.caminho_personalizado,
+        settings,
+        debug_status=400,
+    )
 
     nome = payload.nome.strip()
     if session.exec(select(Camera).where(Camera.nome == nome)).first() is not None:
@@ -260,6 +289,17 @@ def update_camera(
             get_driver(data["driver"])
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    eff_driver = data.get("driver", cam.driver)
+    eff_host = data.get("host", cam.host)
+    eff_custom = data.get("caminho_personalizado", cam.caminho_personalizado)
+    _validate_camera_driver_and_host(
+        eff_driver,
+        eff_host,
+        eff_custom,
+        settings,
+        debug_status=422,
+    )
 
     if "nome" in data and data["nome"]:
         new_name = data["nome"].strip()

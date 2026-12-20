@@ -10,6 +10,7 @@ from sqlmodel import Session, select
 
 from app.config import Settings
 from app.models.entities import Rosto, bytes_to_embedding
+from app.services.config_service import get_effective_config
 from app.vision.gallery import FaceGallery
 
 logger = logging.getLogger(__name__)
@@ -37,6 +38,9 @@ def run_clustering_and_suggestions(session: Session, settings: Settings) -> dict
 
     gallery = FaceGallery()
     gallery.reload_from_db(session, settings.face_model)
+    dyn_cfg = get_effective_config(session, settings)
+    thr_dia = float(dyn_cfg["recognition_threshold"])
+    thr_noite = float(dyn_cfg["recognition_threshold_night"])
 
     cluster_ids: set[int] = set()
     suggestions_count = 0
@@ -47,11 +51,7 @@ def run_clustering_and_suggestions(session: Session, settings: Settings) -> dict
         if cid != -1:
             cluster_ids.add(cid)
 
-        thr = (
-            settings.recognition_threshold_night
-            if face.modo == "noite"
-            else settings.recognition_threshold
-        )
+        thr = thr_noite if face.modo == "noite" else thr_dia
         match = gallery.match(emb, mode=face.modo, threshold=thr)
         if match.recognized and match.pessoa_id is not None:
             # Sugestão pela galeria tem prioridade sobre pasta/envio (§6.5)

@@ -117,6 +117,8 @@ def update_person(
         ).first()
         if dup is not None:
             raise HTTPException(status_code=400, detail="Já existe outra pessoa com este nome.")
+        if cleaned != person.nome:
+            gallery_changed = True
         person.nome = cleaned
         person.nome_normalizado = norm
 
