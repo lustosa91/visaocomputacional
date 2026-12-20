@@ -11,7 +11,7 @@ from sqlmodel import Session
 
 from app.db.session import get_session
 from app.models.entities import Evento, Usuario
-from app.models.schemas import EventBatchReviewRequest, EventReviewRequest
+from app.models.schemas import EventBatchDeleteRequest, EventBatchReviewRequest, EventReviewRequest
 from app.security.csrf import verify_csrf
 from app.security.deps import (
     cameras_permitidas,
@@ -21,6 +21,7 @@ from app.security.deps import (
 )
 from app.services.config_service import get_effective_config
 from app.services.events_service import (
+    delete_events,
     find_similar_events,
     get_event_detail,
     list_events,
@@ -80,6 +81,23 @@ def api_review_events_batch(
     if eval_svc is not None:
         eval_svc.schedule_debounced()
     return {"status": "ok", "atualizados": count}
+
+
+@router.post("/excluir-lote")
+def api_delete_events_batch(
+    payload: EventBatchDeleteRequest,
+    request: Request,
+    _: None = Depends(verify_csrf),
+    admin: Usuario = Depends(require_admin),
+    session: Session = Depends(get_session),
+) -> dict:
+    """Apaga eventos (admin). Com ``simular`` só devolve o que seria apagado."""
+    result = delete_events(session, payload.evento_ids, admin.id, simular=payload.simular)
+    if not payload.simular and result["rostos_rotulados"]:
+        eval_svc = getattr(request.app.state, "eval_service", None)
+        if eval_svc is not None:
+            eval_svc.schedule_debounced()
+    return result
 
 
 @router.get("/{evento_id}")

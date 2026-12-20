@@ -101,6 +101,9 @@
             <button type="button" class="btn btn-sm btn-outline-danger" id="btn-batch-unknown" disabled>
                 Desconhecido mesmo
             </button>
+            <button type="button" class="btn btn-sm btn-danger" id="btn-batch-delete" disabled>
+                <i class="bi bi-trash me-1" aria-hidden="true"></i>Excluir
+            </button>
             <button type="button" class="btn btn-sm btn-outline-secondary" id="btn-batch-clear" disabled>
                 Limpar seleção
             </button>
@@ -187,6 +190,7 @@ if (batchMessage) {
     const btnConfirm = document.getElementById("btn-batch-confirm");
     const btnUnknown = document.getElementById("btn-batch-unknown");
     const btnClear = document.getElementById("btn-batch-clear");
+    const btnDelete = document.getElementById("btn-batch-delete");
     const boxes = Array.from(document.querySelectorAll(".event-select-cb"));
     const bar = document.getElementById("batch-review-bar");
 
@@ -202,6 +206,7 @@ if (batchMessage) {
         if (btnConfirm) btnConfirm.disabled = !hasAny || !personSel || !personSel.value;
         if (btnUnknown) btnUnknown.disabled = !hasAny;
         if (btnClear) btnClear.disabled = !hasAny;
+        if (btnDelete) btnDelete.disabled = !hasAny;
         if (selectAll) {
             selectAll.checked = n > 0 && n === boxes.length;
             selectAll.indeterminate = n > 0 && n < boxes.length;
@@ -241,6 +246,21 @@ if (batchMessage) {
             refreshState();
         }
     }
+
+    btnDelete?.addEventListener("click", async () => {
+        const ids = selectedIds();
+        if (!ids.length) return;
+        btnDelete.disabled = true;
+        try {
+            const ok = await window.excluirEventosComAviso(ids);
+            if (!ok) return;
+            location.reload();
+        } catch (err) {
+            uiErro(err.message);
+        } finally {
+            refreshState();
+        }
+    });
 
     btnConfirm?.addEventListener("click", () => submitBatch(true));
     btnUnknown?.addEventListener("click", () => submitBatch(false));

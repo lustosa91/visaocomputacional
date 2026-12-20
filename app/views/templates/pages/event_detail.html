@@ -58,6 +58,11 @@
                     <button type="button" class="btn btn-outline-primary" data-new-person-type="morador">Novo morador</button>
                     <button type="button" class="btn btn-outline-primary" data-new-person-type="visitante_frequente">Novo visitante</button>
                 </div>
+                <div class="mt-3">
+                    <button type="button" class="btn btn-sm btn-outline-danger" id="event-delete">
+                        <i class="bi bi-trash me-1" aria-hidden="true"></i>Excluir evento
+                    </button>
+                </div>
                 <form id="new-event-person" class="d-none pt-3" autocomplete="off">
                     <label for="new-event-person-name" class="form-label fw-semibold" id="new-event-person-label">Nome da pessoa</label>
                     <input id="new-event-person-name" class="form-control mb-2" maxlength="100" required>
@@ -91,6 +96,19 @@
 {% block scripts_extra %}
 {% if user.papel == 'admin' %}
 <script>
+document.getElementById("event-delete")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    try {
+        if (await window.excluirEventosComAviso([{{ evento.id }}])) {
+            location.href = {{ back_url|tojson }};
+        }
+    } catch (err) {
+        uiErro(err.message);
+    } finally {
+        btn.disabled = false;
+    }
+});
 (() => {
     const existing = document.getElementById("existing-review");
     const select = document.getElementById("review-person-select");

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import logging
 from datetime import datetime
+from pathlib import Path
 from typing import Any, Optional
 
 import numpy as np
@@ -13,6 +15,8 @@ from app.models.entities import Camera, Evento, Pessoa, Rosto, bytes_to_embeddin
 from app.services.audit_service import log_audit
 from app.services.config_service import increment_gallery_version
 from app.timeutil import ensure_utc, utc_now
+
+logger = logging.getLogger(__name__)
 
 
 def list_events(
@@ -323,3 +327,62 @@ def find_similar_events(
         )
     itens.sort(key=lambda item: item["score"], reverse=True)
     return {"evento_id": evento_id, "disponivel": True, "limiar": limiar, "itens": itens[:limite]}
+
+
+def _eventos_para_excluir(session: Session, evento_ids: list[int]) -> tuple[list[int], list[Evento]]:
+    ids = list(dict.fromkeys(evento_ids))
+    if not ids or len(ids) > 200:
+        raise HTTPException(status_code=400, detail="Informe entre 1 e 200 IDs de eventos.")
+    eventos = list(session.exec(select(Evento).where(Evento.id.in_(ids))).all())
+    encontrados = {ev.id for ev in eventos}
+    faltando = [eid for eid in ids if eid not in encontrados]
+    if faltando:
+        raise HTTPException(status_code=404, detail=f"Eventos inexistentes: {faltando}")
+    return ids, eventos
+
+
+def delete_events(
+    session: Session,
+    evento_ids: list[int],
+    admin_id: Optional[int],
+    simular: bool = False,
+) -> dict:
+    """Apaga eventos com a foto da cena e o recorte do rosto (tudo ou nada).
+
+    O rosto de um evento só existe ligado a ele (ck_rosto_uma_origem): se ele já tinha sido
+    vinculado a uma pessoa, sai também da galeria de reconhecimento. ``simular`` só conta.
+    """
+    ids, eventos = _eventos_para_excluir(session, evento_ids)
+    rostos = list(session.exec(select(Rosto).where(Rosto.evento_id.in_(ids))).all())
+    rostos_rotulados = sum(1 for r in rostos if r.status == "rotulado")
+    resumo = {
+        "eventos": len(eventos),
+        "rostos_rotulados": rostos_rotulados,
+    }
+    if simular:
+        return resumo
+
+    arquivos = [Path(r.recorte_path) for r in rostos if r.recorte_path]
+    arquivos += [Path(ev.snapshot_path) for ev in eventos if ev.snapshot_path]
+    for r in rostos:
+        session.delete(r)
+    session.flush()
+    for ev in eventos:
+        session.delete(ev)
+    if rostos_rotulados:
+        increment_gallery_version(session)
+    log_audit(
+        session,
+        acao="excluir_eventos",
+        usuario_id=admin_id,
+        detalhe={"evento_ids": ids, "rostos_rotulados_removidos": rostos_rotulados},
+    )
+    session.commit()
+
+    # Arquivos só depois do commit: se o banco falhar, nada some do disco.
+    for caminho in arquivos:
+        try:
+            caminho.unlink(missing_ok=True)
+        except OSError as exc:
+            logger.warning("Não foi possível apagar %s: %s", caminho.name, exc)
+    return {"ok": True, **resumo}

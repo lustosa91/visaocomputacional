@@ -193,6 +193,11 @@ class EventBatchReviewRequest(BaseModel):
     pessoa_id: Optional[int] = None
 
 
+class EventBatchDeleteRequest(BaseModel):
+    evento_ids: list[int] = Field(min_length=1, max_length=200)
+    simular: bool = False
+
+
 class FaceLabelRequest(BaseModel):
     rosto_ids: list[int] = Field(min_length=1, max_length=200)
     pessoa_id: int

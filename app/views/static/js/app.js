@@ -283,4 +283,21 @@
             return false;
         }
     };
+
+    // Exclui eventos (admin) com aviso do que some junto. Devolve true se apagou.
+    window.excluirEventosComAviso = async (ids) => {
+        const corpo = (simular) => JSON.stringify({ evento_ids: ids, simular });
+        const impacto = await window.apiFetch("/api/eventos/excluir-lote", { method: "POST", body: corpo(true) });
+        const qtd = impacto.eventos === 1 ? "este evento" : `${impacto.eventos} eventos`;
+        const linhas = [`Excluir ${qtd} definitivamente?`, "", "• A foto da cena e o recorte do rosto são apagados."];
+        if (impacto.rostos_rotulados > 0) {
+            linhas.push(`• ${impacto.rostos_rotulados} rosto(s) já vinculado(s) a uma pessoa saem do aprendizado do reconhecimento.`);
+        }
+        linhas.push("", "Não dá para desfazer.");
+        const ok = await window.uiConfirmar(linhas.join("\n"), { perigo: true, titulo: "Excluir eventos" });
+        if (!ok) return false;
+        const r = await window.apiFetch("/api/eventos/excluir-lote", { method: "POST", body: corpo(false) });
+        sessionStorage.setItem("event-batch-result", r.eventos === 1 ? "1 evento excluído." : `${r.eventos} eventos excluídos.`);
+        return true;
+    };
 })();
