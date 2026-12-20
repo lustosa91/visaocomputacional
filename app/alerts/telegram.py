@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from datetime import datetime
 from pathlib import Path
 
 import httpx
 
 from app.config import Settings, mask_secret_url
-from app.timeutil import format_br, utc_now
+from app.timeutil import ensure_utc, format_br, utc_now
 from app.vision.realce import recorte_realcado_jpeg
 
 logger = logging.getLogger(__name__)
@@ -47,7 +48,16 @@ class TelegramNotifier:
         event_id = payload.get("id")
         modo = payload.get("modo", "dia")
         cam_nome = payload.get("camera_nome") or payload.get("camera") or "Câmera"
-        data_br = format_br(utc_now(), self.settings.timezone)
+        raw_dt = payload.get("ocorrido_em")
+        event_dt = utc_now()
+        if isinstance(raw_dt, datetime):
+            event_dt = ensure_utc(raw_dt)
+        elif isinstance(raw_dt, str) and raw_dt.strip():
+            try:
+                event_dt = ensure_utc(datetime.fromisoformat(raw_dt.strip()))
+            except ValueError:
+                pass
+        data_br = format_br(event_dt, self.settings.timezone)
         link = f"{self.settings.public_base_url.rstrip('/')}/eventos/{event_id}"
         caption = (
             f"🚨 Pessoa não reconhecida em {cam_nome} ({modo})\n"

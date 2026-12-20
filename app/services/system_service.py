@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import shutil
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
 
@@ -100,7 +101,7 @@ def list_backups(settings: Settings) -> list[dict[str, Any]]:
                 "nome": p.name,
                 "tamanho_mb": round(st.st_size / (1024 * 1024), 2),
                 "modificado_em": to_local(
-                    ensure_utc(__import__("datetime").datetime.fromtimestamp(st.st_mtime)),
+                    datetime.fromtimestamp(st.st_mtime, tz=timezone.utc),
                     settings.timezone,
                 ),
             }

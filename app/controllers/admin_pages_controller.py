@@ -29,6 +29,7 @@ from app.services.system_service import (
 )
 from app.services.users_service import list_users_detailed
 from app.sources.drive import get_service_account_info
+from app.timeutil import ensure_utc, to_local
 from app.views import templates
 
 router = APIRouter(tags=["admin-paginas"])
@@ -405,6 +406,7 @@ def page_admin_performance(
             return None
         return {"obj": ev, "detalhes": json.loads(ev.detalhes)}
 
+    tz_name = request.app.state.settings.timezone
     ctx = build_page_base_ctx(request, sess, user, session, "performance")
     ctx.update(
         {
@@ -413,7 +415,7 @@ def page_admin_performance(
             "history_json": json.dumps(
                 [
                     {
-                        "data": h.criado_em.strftime("%d/%m %H:%M"),
+                        "data": to_local(ensure_utc(h.criado_em), tz_name).strftime("%d/%m %H:%M"),
                         "modo": h.modo,
                         "acuracia": round(h.acuracia * 100, 1) if h.acuracia is not None else None,
                     }
