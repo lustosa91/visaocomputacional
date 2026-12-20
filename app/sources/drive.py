@@ -292,17 +292,26 @@ class DrivePhotoSource:
         return results
 
     def materialize_file(self, item: SourceFile) -> Path:
+        import re
+
         from googleapiclient.errors import HttpError
         from googleapiclient.http import MediaIoBaseDownload
 
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", item.id_externo or ""):
+            raise ValueError(f"ID externo de arquivo do Drive inválido: {item.id_externo!r}")
+
         svc = self._get_service()
         self.cache_dir.mkdir(parents=True, exist_ok=True)
+        allowed_exts = {".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif"}
         ext = Path(item.nome_arquivo).suffix.lower()
-        if not ext:
+        if ext not in allowed_exts:
             ext = MIME_TO_EXT.get(item.mime_type or "", ".jpg")
 
-        target = self.cache_dir / f"{item.id_externo}{ext}"
-        tmp_target = self.cache_dir / f".tmp_{item.id_externo}{ext}"
+        cache_root = self.cache_dir.resolve()
+        target = (cache_root / f"{item.id_externo}{ext}").resolve()
+        tmp_target = (cache_root / f".tmp_{item.id_externo}{ext}").resolve()
+        if not target.is_relative_to(cache_root) or not tmp_target.is_relative_to(cache_root):
+            raise ValueError("Caminho de cache fora do diretório permitido.")
 
         last_exc: Exception | None = None
         for attempt in range(3):

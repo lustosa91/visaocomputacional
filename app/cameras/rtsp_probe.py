@@ -91,6 +91,9 @@ def _send_rtsp_request(
     cseq: int,
     auth_header: Optional[str] = None,
 ) -> tuple[int, dict[str, str], str]:
+    for val in (method, url, auth_header or ""):
+        if any(ch in val for ch in ("\r", "\n", "\x00")):
+            raise ValueError("Caractere de controle inválido na requisição RTSP.")
     lines = [
         f"{method} {url} RTSP/1.0",
         f"CSeq: {cseq}",

@@ -132,7 +132,7 @@
 <script src="{{ static_url('js/zones-editor.js') }}"></script>
 <script>
 const DRIVERS = {{ drivers_json|safe }};
-let currentDriverId = "{{ prefill.driver }}";
+let currentDriverId = {{ prefill.driver|tojson }};
 let testPassed = false;
 let alternativePath = null;
 

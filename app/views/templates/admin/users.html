@@ -129,9 +129,7 @@ async function submitCreateUser() {
         });
         bootstrap.Modal.getInstance(document.getElementById("newUserModal")).hide();
         if (res.senha_temporaria) {
-            const box = document.getElementById("temp-pwd-alert");
-            box.classList.remove("d-none");
-            box.innerHTML = `<strong>Usuário criado!</strong> Senha temporária (exibida uma única vez): <code>${res.senha_temporaria}</code> <button class="btn btn-sm btn-outline-dark py-0 ms-2" onclick="navigator.clipboard.writeText('${res.senha_temporaria}')">Copiar</button>`;
+            showTempPasswordBox("Usuário criado!", "Senha temporária (exibida uma única vez): ", res.senha_temporaria);
         } else {
             location.reload();
         }
@@ -142,10 +140,28 @@ async function resetUserPwd(id) {
     if (!(await uiConfirmar("Gerar nova senha temporária e encerrar as sessões deste usuário?", { botaoOk: "Gerar senha" }))) return;
     try {
         const res = await window.apiFetch(`/api/usuarios/${id}/redefinir-senha`, { method: "POST" });
-        const box = document.getElementById("temp-pwd-alert");
-        box.classList.remove("d-none");
-        box.innerHTML = `<strong>Senha redefinida!</strong> Nova senha temporária: <code>${res.senha_temporaria}</code> <button class="btn btn-sm btn-outline-dark py-0 ms-2" onclick="navigator.clipboard.writeText('${res.senha_temporaria}')">Copiar</button>`;
+        showTempPasswordBox("Senha redefinida!", "Nova senha temporária: ", res.senha_temporaria);
     } catch (e) { uiErro(e.message); }
+}
+
+function showTempPasswordBox(titulo, prefixo, senha) {
+    const box = document.getElementById("temp-pwd-alert");
+    box.classList.remove("d-none");
+    box.replaceChildren();
+    const strong = document.createElement("strong");
+    strong.textContent = titulo;
+    box.appendChild(strong);
+    box.append(" " + prefixo);
+    const code = document.createElement("code");
+    code.textContent = senha;
+    box.appendChild(code);
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "btn btn-sm btn-outline-dark py-0 ms-2";
+    btn.textContent = "Copiar";
+    btn.addEventListener("click", () => navigator.clipboard.writeText(senha));
+    box.append(" ");
+    box.appendChild(btn);
 }
 
 async function revokeUserSessions(id) {

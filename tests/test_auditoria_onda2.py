@@ -279,14 +279,14 @@ def test_s03_mask_xff_rightmost_proto_and_hide_internal_fields(app_client):
     assert "Segredo123" not in mask_secret_url("rtsp://192.168.1.50:554/user=admin&_password=Segredo123&channel=1")
     assert "••••" in mask_secret_url("rtsps://admin:Senha123@192.168.1.50:554/onvif1")
 
-    # 2) XFF rightmost ignora IP forjado à esquerda
+    # 2) XFF aceito apenas de proxy confiável
     scope = {
         "type": "http",
         "method": "GET",
         "path": "/",
         "scheme": "http",
         "headers": [
-            (b"x-forwarded-for", b"1.2.3.4, 192.168.1.88"),
+            (b"x-forwarded-for", b"192.168.1.88, 10.0.0.1"),
             (b"x-forwarded-proto", b"https"),
         ],
         "client": ("127.0.0.1", 12345),
@@ -326,3 +326,54 @@ def test_s03_mask_xff_rightmost_proto_and_hide_internal_fields(app_client):
     assert "host" not in cam_v and "url_mascarada" not in cam_v
     ev_detail = client.get(f"/api/eventos/{ev_id}").json()
     assert "snapshot_path" not in ev_detail
+
+
+def test_s04_upload_xss_ws_revalidation_drive_id_and_rtsp_crlf(app_client, monkeypatch, tmp_path):
+    from pathlib import Path
+
+    import pytest
+
+    from app.cameras.rtsp_probe import _send_rtsp_request
+    from app.controllers.api import ws_controller
+    from app.sources.base import SourceFile
+    from app.sources.drive import DrivePhotoSource
+
+    client, settings, _ = app_client
+
+    # 1) RTSP CRLF rejeitado
+    with pytest.raises(ValueError):
+        _send_rtsp_request(None, "OPTIONS", "rtsp://127.0.0.1/onvif1\r\nInjected: 1", 1)  # type: ignore[arg-type]
+
+    # 2) Drive file_id com path traversal rejeitado
+    drv = DrivePhotoSource(
+        folder_id="f1",
+        sa_path=tmp_path / "sa.json",
+        cache_dir=tmp_path / "cache",
+        service=object(),
+    )
+    with pytest.raises(ValueError):
+        drv.materialize_file(
+            SourceFile(id_externo="../../evil", nome_arquivo="x.exe", caminho_relativo="")
+        )
+
+    # 3) upload.html não usa innerHTML para mensagens de erro/resultado
+    up_html = Path("app/views/templates/pages/upload.html").read_text(encoding="utf-8")
+    assert "fb.innerHTML" not in up_html
+
+    # 4) WS revalida por tempo mesmo com cliente enviando ping contínuo < 5s
+    monkeypatch.setattr(ws_controller, "_REVALIDATE_INTERVAL_S", 0.05)
+    client.cookies.clear()
+    login = client.post("/api/auth/login", json={"email": "admin@casa.local", "senha": "SenhaForte123!"})
+    csrf = login.json()["csrf_token"]
+
+    with client.websocket_connect("/ws/eventos") as ws:
+        ws.send_text("ping")
+        # Faz logout revogando a sessão no servidor
+        assert client.post("/api/auth/logout", headers={"X-CSRF-Token": csrf}).status_code == 200
+        # Continua enviando mensagens rápidas (< 5s); deve ser desconectado após 0.05s
+        import time as _t
+
+        _t.sleep(0.08)
+        ws.send_text("ping")
+        with pytest.raises(Exception):
+            ws.receive_text()

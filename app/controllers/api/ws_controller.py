@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from urllib.parse import urlparse
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
@@ -11,6 +12,7 @@ from sqlmodel import Session
 from app.security.sessions import SESSION_COOKIE_NAME, validate_session_token
 
 router = APIRouter(tags=["websocket"])
+_REVALIDATE_INTERVAL_S = 5.0
 
 
 def _origin_matches_host(websocket: WebSocket) -> bool:
@@ -49,11 +51,22 @@ async def ws_events(websocket: WebSocket) -> None:
 
     hub = websocket.app.state.event_hub
     await hub.connect(websocket, user_id, session_id=session_id)
+    last_check = time.monotonic()
     try:
         while True:
             try:
-                await asyncio.wait_for(websocket.receive_text(), timeout=5.0)
+                msg = await asyncio.wait_for(
+                    websocket.receive_text(),
+                    timeout=_REVALIDATE_INTERVAL_S,
+                )
+                if len(msg) > 4096:
+                    await websocket.close(code=1009)
+                    break
             except asyncio.TimeoutError:
+                pass
+            now_mono = time.monotonic()
+            if (now_mono - last_check) >= _REVALIDATE_INTERVAL_S:
+                last_check = now_mono
                 with Session(engine) as session:
                     auth = validate_session_token(session, raw_token, settings)
                     if auth is None or auth[1].trocar_senha:

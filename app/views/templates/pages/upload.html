@@ -83,18 +83,37 @@ async function submitUpload(event) {
             method: "POST",
             body: fd
         });
-        let html = `<div class="alert alert-success small py-2">Aceitos: <strong>${res.aceitos}</strong>`;
-        if (res.duplicados.length) html += ` · Duplicados ignorados: <strong>${res.duplicados.length}</strong>`;
-        if (res.recusados.length) html += ` · Recusados: <strong>${res.recusados.length}</strong>`;
-        html += `</div>`;
-        fb.innerHTML = html;
+        fb.replaceChildren();
+        const alertBox = document.createElement("div");
+        alertBox.className = "alert alert-success small py-2";
+        alertBox.append("Aceitos: ");
+        const s1 = document.createElement("strong");
+        s1.textContent = String(res.aceitos);
+        alertBox.appendChild(s1);
+        if (res.duplicados.length) {
+            alertBox.append(" · Duplicados ignorados: ");
+            const s2 = document.createElement("strong");
+            s2.textContent = String(res.duplicados.length);
+            alertBox.appendChild(s2);
+        }
+        if (res.recusados.length) {
+            alertBox.append(" · Recusados: ");
+            const s3 = document.createElement("strong");
+            s3.textContent = String(res.recusados.length);
+            alertBox.appendChild(s3);
+        }
+        fb.appendChild(alertBox);
 
         if (res.execucao_id && window.htmx) {
             htmx.ajax("GET", `/ui/sync/${res.execucao_id}/progresso`, { target: "#upload-progress", swap: "innerHTML" });
         }
         input.value = "";
     } catch (err) {
-        fb.innerHTML = `<div class="alert alert-danger small py-2">${err.message}</div>`;
+        fb.replaceChildren();
+        const errBox = document.createElement("div");
+        errBox.className = "alert alert-danger small py-2";
+        errBox.textContent = err && err.message ? err.message : "Erro ao enviar arquivos.";
+        fb.appendChild(errBox);
     } finally {
         btn.disabled = false;
     }
