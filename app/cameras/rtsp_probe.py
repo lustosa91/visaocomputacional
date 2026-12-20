@@ -16,6 +16,19 @@ class SsrfBlockedError(PermissionError):
     """Host da câmera aponta para endereço público quando CAMERA_ALLOW_PUBLIC_HOSTS=false."""
 
 
+def _is_allowed_private_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    return bool(
+        ip.is_loopback
+        or (
+            ip.is_private
+            and not ip.is_link_local
+            and not ip.is_unspecified
+            and not ip.is_multicast
+            and not ip.is_reserved
+        )
+    )
+
+
 def validate_camera_host(host: str, allow_public: bool = False) -> str:
     """Resolve DNS e garante IP privado/loopback salvo se CAMERA_ALLOW_PUBLIC_HOSTS=true (§4.7)."""
     clean = (host or "").strip()
@@ -31,9 +44,9 @@ def validate_camera_host(host: str, allow_public: bool = False) -> str:
         # Se não resolveu DNS, verifica se já é IP literal
         try:
             ip = ipaddress.ip_address(clean.strip("[]"))
-            if not (ip.is_private or ip.is_loopback):
+            if not _is_allowed_private_ip(ip):
                 raise SsrfBlockedError(
-                    f"Host '{clean}' não é um endereço privado ou local. "
+                    f"Host '{clean}' não é um endereço privado ou local permitido. "
                     "Habilite CAMERA_ALLOW_PUBLIC_HOSTS=true se for câmera externa."
                 )
             return clean
@@ -43,9 +56,9 @@ def validate_camera_host(host: str, allow_public: bool = False) -> str:
     for info in infos:
         addr_str = info[4][0].split("%", 1)[0]
         ip = ipaddress.ip_address(addr_str)
-        if not (ip.is_private or ip.is_loopback):
+        if not _is_allowed_private_ip(ip):
             raise SsrfBlockedError(
-                f"Host '{clean}' resolveu para IP público ({addr_str}). "
+                f"Host '{clean}' resolveu para IP não permitido ({addr_str}). "
                 "Por segurança, apenas IPs privados/locais são permitidos."
             )
     return clean

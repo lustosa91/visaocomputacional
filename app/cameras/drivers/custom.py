@@ -54,8 +54,10 @@ class CustomRtspDriver:
             or "/"
         )
         # Se o admin colou uma URL rtsp:// completa sem credenciais, extrair o caminho
-        if raw_main.lower().startswith("rtsp://"):
+        if "://" in raw_main:
             p = urlparse(raw_main)
+            if p.scheme.lower() not in {"rtsp", "rtsps"}:
+                raise ValueError("Esquema inválido para driver RTSP personalizado (use rtsp://).")
             if not host and p.hostname:
                 host = p.hostname
             if p.port and not cam.porta_rtsp:
@@ -65,8 +67,10 @@ class CustomRtspDriver:
                 raw_main = f"{raw_main}?{p.query}"
 
         raw_sub = caminho_secundario or cam.caminho_secundario_override
-        if raw_sub and raw_sub.lower().startswith("rtsp://"):
+        if raw_sub and "://" in raw_sub:
             ps = urlparse(raw_sub)
+            if ps.scheme.lower() not in {"rtsp", "rtsps"}:
+                raise ValueError("Esquema inválido para stream secundário RTSP.")
             raw_sub = ps.path or "/"
             if ps.query:
                 raw_sub = f"{raw_sub}?{ps.query}"
@@ -111,7 +115,9 @@ class MjpegHttpDriver:
             return StreamUrls(principal="", mascarada_principal="")
 
         parsed = urlparse(raw_url)
-        scheme = parsed.scheme or "http"
+        scheme = (parsed.scheme or "http").lower()
+        if scheme not in {"http", "https"}:
+            raise ValueError("A URL MJPEG deve usar protocolo http:// ou https://.")
         host = parsed.hostname or cam.host or ""
         port_part = f":{parsed.port}" if parsed.port else ""
         path_q = parsed.path or ""

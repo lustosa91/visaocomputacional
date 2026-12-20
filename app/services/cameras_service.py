@@ -153,12 +153,24 @@ def _validate_camera_driver_and_host(
         raise HTTPException(status_code=debug_status, detail="O driver 'arquivo' exige DEBUG=true.")
     if driver in {"webcam", "arquivo"}:
         return
-    eff_host = (host or "").strip()
-    if not eff_host and driver == "mjpeg_http" and caminho_personalizado:
-        eff_host = urlparse(caminho_personalizado).hostname or ""
-    if eff_host:
+
+    hosts_to_check: list[str] = []
+    if (host or "").strip():
+        hosts_to_check.append((host or "").strip())
+
+    custom = (caminho_personalizado or "").strip()
+    if custom and "://" in custom:
+        parsed = urlparse(custom)
+        if driver == "mjpeg_http" and parsed.scheme.lower() not in {"http", "https"}:
+            raise HTTPException(status_code=422, detail="A URL MJPEG deve usar protocolo http:// ou https://.")
+        if driver == "rtsp_personalizado" and parsed.scheme.lower() not in {"rtsp", "rtsps"}:
+            raise HTTPException(status_code=422, detail="Esquema inválido para driver RTSP personalizado.")
+        if parsed.hostname:
+            hosts_to_check.append(parsed.hostname)
+
+    for h in hosts_to_check:
         try:
-            validate_camera_host(eff_host, allow_public=settings.camera_allow_public_hosts)
+            validate_camera_host(h, allow_public=settings.camera_allow_public_hosts)
         except (SsrfBlockedError, ValueError) as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 

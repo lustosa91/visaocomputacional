@@ -108,3 +108,48 @@ def test_s01_onvif_urls_resolvidas_never_persist_or_return_password(app_client):
         cfg, _ = build_camera_config(cam_db, settings.secrets_dir)
         rebuilt = OnvifDriver().montar_urls(cfg)
         assert rebuilt.principal == f"rtsp://admin:{secret_pwd}@192.168.1.60:554/main"
+
+
+def test_s02_ssrf_bypasses_blocked_in_custom_drivers_and_link_local(app_client):
+    client, _, _ = app_client
+    client.cookies.clear()
+    csrf = client.post("/api/auth/login", json={"email": "admin@casa.local", "senha": "SenhaForte123!"}).json()["csrf_token"]
+
+    # 1. mjpeg_http com host=127.0.0.1 mas caminho_personalizado apontando para IP público
+    r1 = client.post(
+        "/api/cameras",
+        json={"nome": "SSRF1", "driver": "mjpeg_http", "host": "127.0.0.1", "caminho_personalizado": "http://8.8.8.8/mjpg"},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert r1.status_code == 422
+
+    # 2. mjpeg_http com esquema file://
+    r2 = client.post(
+        "/api/cameras",
+        json={"nome": "SSRF2", "driver": "mjpeg_http", "caminho_personalizado": "file:///etc/passwd"},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert r2.status_code == 422
+
+    # 3. rtsp_personalizado sem host, mas com URL completa pública
+    r3 = client.post(
+        "/api/cameras",
+        json={"nome": "SSRF3", "driver": "rtsp_personalizado", "caminho_personalizado": "rtsp://8.8.8.8:554/live"},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert r3.status_code == 422
+
+    # 4. Link-local (cloud metadata) e 0.0.0.0 bloqueados no create e no tester
+    for bad_ip in ("169.254.169.254", "0.0.0.0"):
+        r4 = client.post(
+            "/api/cameras",
+            json={"nome": f"SSRF-{bad_ip}", "driver": "yoosee", "host": bad_ip},
+            headers={"X-CSRF-Token": csrf},
+        )
+        assert r4.status_code == 422
+        rt = client.post(
+            "/api/cameras/testar",
+            json={"driver": "yoosee", "host": bad_ip},
+            headers={"X-CSRF-Token": csrf},
+        )
+        assert rt.status_code == 200 and rt.json()["ok"] is False

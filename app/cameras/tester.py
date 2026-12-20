@@ -64,18 +64,38 @@ async def test_camera_connection(
     is_network = cam_cfg.driver not in {"webcam", "arquivo"}
 
     if is_network:
-        host = (cam_cfg.host or "").strip()
-        if not host and cam_cfg.driver == "mjpeg_http" and cam_cfg.caminho_personalizado:
-            host = urlparse(cam_cfg.caminho_personalizado).hostname or ""
-        try:
-            await asyncio.to_thread(
-                validate_camera_host,
-                host,
-                allow_public=settings.camera_allow_public_hosts,
-            )
-        except (SsrfBlockedError, ValueError) as exc:
-            etapas.append({"etapa": "rede", "ok": False, "mensagem": str(exc)})
+        hosts_to_check: list[str] = []
+        if (cam_cfg.host or "").strip():
+            hosts_to_check.append((cam_cfg.host or "").strip())
+        if cam_cfg.caminho_personalizado and "://" in cam_cfg.caminho_personalizado:
+            p_custom = urlparse(cam_cfg.caminho_personalizado)
+            if p_custom.hostname:
+                hosts_to_check.append(p_custom.hostname)
+        if cam_cfg.driver != "onvif":
+            try:
+                urls_preview = driver.montar_urls(cam_cfg)
+            except ValueError as exc:
+                etapas.append({"etapa": "rede", "ok": False, "mensagem": str(exc)})
+                return {"ok": False, "etapas": etapas}
+            if urls_preview.principal and "://" in urls_preview.principal:
+                p_prev = urlparse(urls_preview.principal)
+                if p_prev.hostname:
+                    hosts_to_check.append(p_prev.hostname)
+
+        if not hosts_to_check:
+            etapas.append({"etapa": "rede", "ok": False, "mensagem": "Informe o host/IP da câmera."})
             return {"ok": False, "etapas": etapas}
+
+        for h_chk in dict.fromkeys(hosts_to_check):
+            try:
+                await asyncio.to_thread(
+                    validate_camera_host,
+                    h_chk,
+                    allow_public=settings.camera_allow_public_hosts,
+                )
+            except (SsrfBlockedError, ValueError) as exc:
+                etapas.append({"etapa": "rede", "ok": False, "mensagem": str(exc)})
+                return {"ok": False, "etapas": etapas}
 
     # ONVIF: resolver perfis antes
     urls_resolvidas_save: dict[str, str] | None = None
