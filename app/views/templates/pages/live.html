@@ -81,7 +81,7 @@
                     </div>
                     <button type="button" class="card-body camera-preview p-2 bg-dark text-center position-relative border-0"
                          data-zoom-cam-id="{{ c.id }}" data-zoom-cam-name="{{ c.nome }}" aria-label="Ampliar câmera {{ c.nome }}">
-                        <img data-cam-snapshot="{{ c.id }}" alt="{{ c.nome }}" class="img-fluid rounded d-none" style="max-height: 260px; width: 100%; object-fit: cover;">
+                        <img data-cam-snapshot="{{ c.id }}" alt="{{ c.nome }}" class="img-fluid rounded d-none camera-preview-img">
                         <span data-cam-offline class="d-block text-white-50 py-5 small">
                             <i class="bi bi-camera-video-off fs-3 d-block mb-1"></i>
                             Sem imagem no momento
@@ -128,6 +128,6 @@
 {% endblock %}
 
 {% block scripts_extra %}
-<script src="/static/js/camera-grid.js"></script>
-<script src="/static/js/live-alerts.js"></script>
+<script src="{{ static_url('js/camera-grid.js') }}"></script>
+<script src="{{ static_url('js/live-alerts.js') }}"></script>
 {% endblock %}

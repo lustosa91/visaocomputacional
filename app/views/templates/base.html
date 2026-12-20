@@ -7,7 +7,7 @@
     <title>{% block title %}{{ nome_sistema or 'Visão Casa' }}{% endblock %}</title>
     <link href="/static/vendor/bootstrap/bootstrap.min.css" rel="stylesheet">
     <link href="/static/vendor/bootstrap-icons/bootstrap-icons.min.css" rel="stylesheet">
-    <link href="/static/css/app.css" rel="stylesheet">
+    <link href="{{ static_url('css/app.css') }}" rel="stylesheet">
     {% block head_extra %}{% endblock %}
 </head>
 <body {% if user %}data-authenticated="1"{% endif %} hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}'>
@@ -200,7 +200,7 @@
 <script src="/static/vendor/bootstrap/bootstrap.bundle.min.js"></script>
 <script src="/static/vendor/htmx/htmx.min.js"></script>
 <script src="/static/vendor/chartjs/chart.umd.min.js"></script>
-<script src="/static/js/app.js"></script>
+<script src="{{ static_url('js/app.js') }}"></script>
 {% block scripts_extra %}{% endblock %}
 </body>
 </html>

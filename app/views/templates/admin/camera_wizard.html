@@ -129,7 +129,7 @@
 {% endblock %}
 
 {% block scripts_extra %}
-<script src="/static/js/zones-editor.js"></script>
+<script src="{{ static_url('js/zones-editor.js') }}"></script>
 <script>
 const DRIVERS = {{ drivers_json|safe }};
 let currentDriverId = "{{ prefill.driver }}";

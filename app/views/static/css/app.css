@@ -215,3 +215,11 @@ body {
     top: 0.5rem;
     z-index: 1020;
 }
+
+/* Miniatura do Ao vivo: quadro inteiro (contain). Com "cover" a página cortava em cima e
+   embaixo justamente o nome da pessoa e o selo DIA/NOITE desenhados no quadro. */
+.camera-preview-img {
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    object-fit: contain;
+}

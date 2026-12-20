@@ -37,3 +37,29 @@ def test_rosto_no_topo_e_na_borda_nao_quebra():
     ]
     out = draw_annotations(frame, anns, mode="noite")
     assert out.any()
+
+
+def test_miniatura_ao_vivo_nao_corta_o_quadro(app_client):
+    """Rótulo e selo ficam nas bordas do quadro: a miniatura não pode usar object-fit: cover."""
+    client, _, _ = app_client
+    client.cookies.clear()
+    r = client.post(
+        "/api/auth/login", json={"email": "admin@casa.local", "senha": "SenhaForte123!", "lembrar": False}
+    )
+    assert r.status_code == 200
+    css = client.get("/static/css/app.css").text
+    bloco = css.split(".camera-preview-img", 1)[1].split("}", 1)[0]
+    assert "object-fit: contain" in bloco
+
+
+def test_estaticos_com_versao_para_nao_ficar_em_cache(app_client):
+    client, _, _ = app_client
+    client.cookies.clear()
+    r = client.post(
+        "/api/auth/login", json={"email": "admin@casa.local", "senha": "SenhaForte123!", "lembrar": False}
+    )
+    assert r.status_code == 200
+    html = client.get("/").text
+    assert '/static/css/app.css?v=' in html and '/static/js/app.js?v=' in html
+    assert '/static/js/camera-grid.js?v=' in html
+    assert 'href="/static/css/app.css"' not in html

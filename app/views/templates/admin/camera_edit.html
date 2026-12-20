@@ -114,7 +114,7 @@
 {% endblock %}
 
 {% block scripts_extra %}
-<script src="/static/js/zones-editor.js"></script>
+<script src="{{ static_url('js/zones-editor.js') }}"></script>
 <script>
 function escHtml(v) {
     return String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
