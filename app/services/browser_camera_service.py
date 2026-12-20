@@ -77,6 +77,19 @@ class BrowserRecognizer:
     def recognize_jpeg(self, data: bytes) -> dict[str, Any]:
         if not data:
             raise InvalidFrameError("Quadro vazio.")
+        try:
+            import io
+
+            from PIL import Image
+
+            with Image.open(io.BytesIO(data)) as img:
+                w_px, h_px = img.size
+                if w_px <= 0 or h_px <= 0 or w_px > 8000 or h_px > 8000 or (w_px * h_px) > 40_000_000:
+                    raise InvalidFrameError("Dimensões da imagem fora do limite permitido.")
+        except InvalidFrameError:
+            raise
+        except Exception as exc:
+            raise InvalidFrameError("O quadro enviado não é uma imagem válida.") from exc
         bgr = cv2.imdecode(np.frombuffer(data, dtype=np.uint8), cv2.IMREAD_COLOR)
         if bgr is None or bgr.size == 0:
             raise InvalidFrameError("O quadro enviado não é uma imagem válida.")

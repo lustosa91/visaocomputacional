@@ -17,6 +17,7 @@ from app.models.entities import Foto
 from app.timeutil import local_date_parts, utc_now
 
 register_heif_opener()
+Image.MAX_IMAGE_PIXELS = 40_000_000
 
 FORMAT_TO_EXT = {
     "JPEG": ".jpg",
@@ -84,6 +85,9 @@ def process_uploaded_bytes(
         try:
             with Image.open(io.BytesIO(raw_bytes)) as img:
                 img_format = (img.format or "").upper()
+                w, h = img.size
+                if w <= 0 or h <= 0 or (w * h) > 40_000_000:
+                    raise ValueError("Dimensões de imagem fora do limite permitido.")
                 img.verify()
         except Exception:
             rejected.append({"arquivo": orig_name, "motivo": "Arquivo não é uma imagem válida."})
@@ -91,10 +95,8 @@ def process_uploaded_bytes(
 
         ext = FORMAT_TO_EXT.get(img_format)
         if not ext:
-            ext = Path(orig_name).suffix.lower() or ".jpg"
-            if ext not in {".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif"}:
-                rejected.append({"arquivo": orig_name, "motivo": f"Formato não suportado ({img_format})."})
-                continue
+            rejected.append({"arquivo": orig_name, "motivo": f"Formato não suportado ({img_format})."})
+            continue
 
         digest = hashlib.sha256(raw_bytes).hexdigest()
         if digest in existing_hashes or digest in batch_hashes:

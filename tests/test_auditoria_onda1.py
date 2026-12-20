@@ -212,3 +212,49 @@ def test_b03_locks_released_if_audit_commit_fails(app_client):
             )
 
     assert client.app.state.sync_service._lock.locked() is False
+
+
+def test_b04_upload_format_and_dimension_guards(app_client):
+    import io
+
+    from PIL import Image
+    from sqlmodel import Session
+
+    from app.services.browser_camera_service import BrowserRecognizer, InvalidFrameError
+    from app.services.enrollment_service import QuadroInvalidoError, _decodificar
+    from app.sources.upload import process_uploaded_bytes
+
+    client, settings, engine = app_client
+    client.cookies.clear()
+    csrf = client.post("/api/auth/login", json={"email": "admin@casa.local", "senha": "SenhaForte123!"}).json()["csrf_token"]
+
+    # 1) GIF renomeado como .jpg deve ser rejeitado (sem fallback por extensão)
+    buf_gif = io.BytesIO()
+    Image.new("RGB", (32, 32), color=(1, 2, 3)).save(buf_gif, format="GIF")
+    with Session(engine) as sess:
+        res = process_uploaded_bytes([("falso.jpg", buf_gif.getvalue())], settings, sess)
+    assert len(res["rejected"]) == 1
+    assert "Formato não suportado" in res["rejected"][0]["motivo"]
+
+    # 2) Excesso de arquivos no endpoint retorna 400
+    settings.upload_max_files = 2
+    buf_jpg = io.BytesIO()
+    Image.new("RGB", (32, 32), color=(10, 20, 30)).save(buf_jpg, format="JPEG")
+    raw_jpg = buf_jpg.getvalue()
+    r_many = client.post(
+        "/api/fontes/upload/fotos",
+        files=[("arquivos", (f"f{i}.jpg", raw_jpg, "image/jpeg")) for i in range(3)],
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert r_many.status_code == 400
+
+    # 3) Dimensão > 8000 px bloqueada antes de cv2.imdecode
+    buf_big = io.BytesIO()
+    Image.new("L", (8001, 10), color=128).save(buf_big, format="PNG")
+    big_bytes = buf_big.getvalue()
+    with pytest.raises(QuadroInvalidoError):
+        _decodificar(big_bytes)
+
+    rec = BrowserRecognizer(engine, settings)
+    with pytest.raises(InvalidFrameError):
+        rec.recognize_jpeg(big_bytes)

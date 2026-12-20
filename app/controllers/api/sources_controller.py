@@ -149,10 +149,26 @@ async def api_upload_photos(
     if upload_fonte is None:
         raise HTTPException(status_code=500, detail="Fonte padrão de upload não encontrada.")
 
+    if len(arquivos) > settings.upload_max_files:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Máximo de {settings.upload_max_files} arquivos por envio.",
+        )
+
+    max_bytes = settings.upload_max_mb * 1024 * 1024
     payload_bytes: list[tuple[str, bytes]] = []
     for f in arquivos:
-        content = await f.read()
-        payload_bytes.append((f.filename or "foto.jpg", content))
+        chunks: list[bytes] = []
+        total = 0
+        while True:
+            chunk = await f.read(65536)
+            if not chunk:
+                break
+            chunks.append(chunk)
+            total += len(chunk)
+            if total > max_bytes:
+                break
+        payload_bytes.append((f.filename or "foto.jpg", b"".join(chunks)))
 
     sync_svc = request.app.state.sync_service
     try:

@@ -125,10 +125,17 @@ async def api_concluir(
 
     fotos: list[tuple[str, bytes]] = []
     for arq, angulo in zip(arquivos, angulos):
-        data = await arq.read()
-        if len(data) > MAX_FRAME_BYTES:
-            raise HTTPException(status_code=413, detail=_MSG_GRANDE)
-        fotos.append((angulo, data))
+        chunks: list[bytes] = []
+        total = 0
+        while True:
+            chunk = await arq.read(65536)
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > MAX_FRAME_BYTES:
+                raise HTTPException(status_code=413, detail=_MSG_GRANDE)
+            chunks.append(chunk)
+        fotos.append((angulo, b"".join(chunks)))
 
     rec = obter_recognizer(request.app)
     settings = request.app.state.settings

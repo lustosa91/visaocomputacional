@@ -65,6 +65,19 @@ class QuadroInvalidoError(ValueError):
 def _decodificar(data: bytes) -> np.ndarray:
     if not data:
         raise QuadroInvalidoError("Quadro vazio.")
+    try:
+        import io
+
+        from PIL import Image
+
+        with Image.open(io.BytesIO(data)) as img:
+            w, h = img.size
+            if w <= 0 or h <= 0 or w > 8000 or h > 8000 or (w * h) > 40_000_000:
+                raise QuadroInvalidoError("Dimensões da imagem fora do limite permitido.")
+    except QuadroInvalidoError:
+        raise
+    except Exception as exc:
+        raise QuadroInvalidoError("O quadro enviado não é uma imagem válida.") from exc
     bgr = cv2.imdecode(np.frombuffer(data, dtype=np.uint8), cv2.IMREAD_COLOR)
     if bgr is None or bgr.size == 0:
         raise QuadroInvalidoError("O quadro enviado não é uma imagem válida.")
