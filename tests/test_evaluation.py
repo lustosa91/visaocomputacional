@@ -40,10 +40,10 @@ def test_metrics_known_clusters_near_duplicates_and_threshold():
         )
         rid += 1
 
-    impostor = make_unit_vec(999)
+    impostors = [make_unit_vec(900 + i) for i in range(30)]
     res = evaluate_embeddings(
         samples=samples,
-        real_impostor_embeddings=[impostor],
+        real_impostor_embeddings=impostors,
         limiar_atual=0.45,
         target_far=0.01,
     )
@@ -52,6 +52,7 @@ def test_metrics_known_clusters_near_duplicates_and_threshold():
     assert res["frr"] == 0.0
     assert res["far"] == 0.0
     assert res["limiar_sugerido"] is not None
+    assert res["limiar_sugerido"] >= 0.35
     assert "acuracia" in res["detalhes"]["intervalos"]  # < 200 amostras -> Wilson CI
 
 

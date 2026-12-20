@@ -20,7 +20,14 @@ from sqlmodel import Session, select
 
 from app.config import Settings
 from app.imageio import compute_color_diff, crop_with_margin, write_image
-from app.models.entities import FonteFotos, Foto, Pessoa, Rosto, embedding_to_bytes
+from app.models.entities import (
+    FonteFotos,
+    Foto,
+    Pessoa,
+    Rosto,
+    bytes_to_embedding,
+    embedding_to_bytes,
+)
 from app.services.audit_service import log_audit
 from app.services.config_service import increment_gallery_version
 from app.sources.upload import process_uploaded_bytes
@@ -173,6 +180,49 @@ def concluir_cadastro(
     descartadas.sort(key=lambda d: d["indice"])
     if len(aceitas) < MIN_FOTOS_ACEITAS:
         return {"ok": False, "aceitas": 0, "descartadas": descartadas, "minimo": MIN_FOTOS_ACEITAS}
+
+    # Compara o lote com o centroide existente da própria pessoa e com os demais moradores ativos.
+    if candidatas:
+        existing_rows = session.exec(
+            select(Rosto.pessoa_id, Pessoa.nome, Rosto.embedding)
+            .join(Pessoa, Rosto.pessoa_id == Pessoa.id)
+            .where(
+                Rosto.status == "rotulado",
+                Pessoa.ativo.is_(True),
+                Rosto.embedding_model == face_engine.model_name,
+            )
+        ).all()
+        by_pid: dict[int, list[np.ndarray]] = {}
+        names_by_pid: dict[int, str] = {}
+        for pid_row, pname_row, blob in existing_rows:
+            if pid_row is None:
+                continue
+            by_pid.setdefault(int(pid_row), []).append(_unit(bytes_to_embedding(blob)))
+            names_by_pid[int(pid_row)] = pname_row
+
+        if pessoa_id in by_pid:
+            own_centroid = _unit(np.mean(by_pid[pessoa_id], axis=0))
+            if float(np.dot(ref, own_centroid)) < LIMIAR_MESMA_PESSOA:
+                return {
+                    "ok": False,
+                    "aceitas": 0,
+                    "descartadas": descartadas,
+                    "minimo": MIN_FOTOS_ACEITAS,
+                    "erro": "O rosto capturado não corresponde aos rostos já cadastrados para esta pessoa.",
+                }
+
+        for other_pid, embs in by_pid.items():
+            if other_pid == pessoa_id:
+                continue
+            other_centroid = _unit(np.mean(embs, axis=0))
+            if float(np.dot(ref, other_centroid)) >= LIMIAR_MESMA_PESSOA:
+                return {
+                    "ok": False,
+                    "aceitas": 0,
+                    "descartadas": descartadas,
+                    "minimo": MIN_FOTOS_ACEITAS,
+                    "erro": f"O rosto capturado parece pertencer a outra pessoa cadastrada ({names_by_pid[other_pid]}).",
+                }
 
     fonte = session.exec(select(FonteFotos).where(FonteFotos.tipo == "upload")).first()
     if fonte is None:

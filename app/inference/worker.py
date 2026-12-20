@@ -135,6 +135,7 @@ class InferenceWorker(threading.Thread):
                 uuid=event_uuid,
                 tipo=ev.tipo,
                 pessoa_id=ev.pessoa_id,
+                pessoa_prevista_id=ev.pessoa_id,
                 score=float(ev.score),
                 camera_id=cap.camera_id,
                 modo=ev.modo,

@@ -13,7 +13,11 @@ from app.db.session import get_session
 from app.models.entities import Usuario
 from app.security.csrf import verify_csrf
 from app.security.deps import require_admin
-from app.services.config_service import get_effective_config, update_dynamic_config
+from app.services.config_service import (
+    ConfigValidationError,
+    get_effective_config,
+    update_dynamic_config,
+)
 from app.sources.sync import recalculate_night_embeddings
 
 router = APIRouter(prefix="/api/config", tags=["config"])
@@ -43,6 +47,8 @@ def api_patch_config(
             updates=updates,
             admin_id=admin.id,
         )
+    except ConfigValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

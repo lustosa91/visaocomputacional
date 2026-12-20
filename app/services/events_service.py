@@ -147,6 +147,9 @@ def review_event(
     rosto = session.exec(select(Rosto).where(Rosto.evento_id == ev.id)).first()
     now = utc_now()
 
+    if not ev.revisado and ev.pessoa_prevista_id is None and ev.tipo == "reconhecido":
+        ev.pessoa_prevista_id = ev.pessoa_id
+
     if pessoa_id is not None:
         ev.pessoa_id = pessoa_id
         if rosto is not None:

@@ -8,6 +8,9 @@ from typing import Any
 
 import numpy as np
 
+MIN_SUGGESTED_THRESHOLD = 0.35
+MIN_IMPOSTOR_QUERIES = 30
+
 
 @dataclass
 class EvalFaceSample:
@@ -73,6 +76,7 @@ def evaluate_embeddings(
     min_faces_per_person: int = 5,
     near_dup_threshold: float = 0.95,
     gallery_extra_samples: list[EvalFaceSample] | None = None,
+    min_impostor_queries: int = MIN_IMPOSTOR_QUERIES,
 ) -> dict[str, Any]:
     """Executa avaliação completa leave-one-out, pessoa ausente, impostores e varredura de limiar."""
     # Agrupar por pessoa
@@ -261,7 +265,7 @@ def evaluate_embeddings(
     valid_far_candidates: list[tuple[float, float]] = []  # (frr, thr)
     for step in range(20, 81):
         thr = round(step * 0.01, 2)
-        c_acc, c_frr, c_err, c_far, *_ = _compute_at_threshold(thr)
+        c_acc, c_frr, c_err, c_far, _, _, _, c_false_acc = _compute_at_threshold(thr)
         curve.append(
             {
                 "limiar": thr,
@@ -276,18 +280,32 @@ def evaluate_embeddings(
                 min_eer_diff = diff
                 eer_val = (c_far + c_frr) / 2.0
                 eer_thr = thr
-            if c_far <= target_far:
-                valid_far_candidates.append((c_frr, thr))
+            if thr >= MIN_SUGGESTED_THRESHOLD and n_imp >= min_impostor_queries:
+                far_check = c_far
+                if n_imp < 200:
+                    ci = wilson_ci(c_false_acc, n_imp)
+                    if ci is not None:
+                        far_check = ci[1]
+                if far_check <= target_far:
+                    valid_far_candidates.append((c_frr, thr))
 
     warning_msg: str | None = None
     if n_imp == 0:
         warning_msg = "não estimável — cadastre mais uma pessoa ou revise eventos de desconhecidos"
         suggested_thr = None
+    elif n_imp < min_impostor_queries:
+        warning_msg = (
+            f"Poucas consultas de impostores ({n_imp}/{min_impostor_queries}) "
+            "para sugerir limiar com segurança."
+        )
+        suggested_thr = None
     elif valid_far_candidates:
-        valid_far_candidates.sort(key=lambda item: (item[0], item[1]))
-        suggested_thr = valid_far_candidates[0][1]
+        min_frr = min(frr_c for frr_c, _ in valid_far_candidates)
+        plateau = sorted(t for frr_c, t in valid_far_candidates if abs(frr_c - min_frr) <= 1e-9)
+        mid = round((plateau[0] + plateau[-1]) / 2.0, 2)
+        suggested_thr = max(MIN_SUGGESTED_THRESHOLD, mid)
     else:
-        suggested_thr = eer_thr
+        suggested_thr = max(MIN_SUGGESTED_THRESHOLD, eer_thr)
         warning_msg = f"Nenhum limiar atingiu FAR <= {target_far*100:.1f}%; sugerido o ponto EER."
 
     # 4. Por pessoa, matriz de confusão e falhas no limiar atual

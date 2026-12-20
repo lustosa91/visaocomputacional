@@ -138,6 +138,21 @@ def api_apply_threshold(
             status_code=400,
             detail=f"Não há limiar sugerido disponível para o modo '{payload.modo}'.",
         )
+    if latest.simulada:
+        raise HTTPException(
+            status_code=400,
+            detail="Não é permitido aplicar limiar de avaliação simulada.",
+        )
+    if latest.n_consultas_impostor < 30:
+        raise HTTPException(
+            status_code=400,
+            detail="Poucas consultas de impostores para aplicar limiar automaticamente (mínimo 30).",
+        )
+    if latest.limiar_sugerido < 0.35:
+        raise HTTPException(
+            status_code=400,
+            detail="Limiar sugerido abaixo do piso mínimo de segurança (0,35).",
+        )
 
     key = "recognition_threshold_night" if payload.modo == "noite" else "recognition_threshold"
     update_dynamic_config(

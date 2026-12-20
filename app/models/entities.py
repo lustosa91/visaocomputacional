@@ -204,6 +204,7 @@ class Pessoa(SQLModel, table=True):
     __tablename__ = "pessoa"
     __table_args__ = (
         CheckConstraint("tipo IN ('morador','visitante_frequente')", name="ck_pessoa_tipo"),
+        {"sqlite_autoincrement": True},
     )
 
     id: Optional[int] = Field(default=None, primary_key=True)
@@ -281,6 +282,7 @@ class Evento(SQLModel, table=True):
     uuid: str = Field(unique=True, nullable=False)
     tipo: str = Field(nullable=False)
     pessoa_id: Optional[int] = Field(default=None, foreign_key="pessoa.id")
+    pessoa_prevista_id: Optional[int] = Field(default=None, foreign_key="pessoa.id")
     score: Optional[float] = Field(default=None)
     camera_id: int = Field(foreign_key="camera.id", nullable=False)
     modo: str = Field(nullable=False)

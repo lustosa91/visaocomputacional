@@ -31,11 +31,14 @@ def compute_production_metrics(session: Session, dias: int = 30) -> dict[str, An
 
         recognized_events = [ev for ev in mode_events if ev.tipo == "reconhecido"]
         recognized_reviewed = [ev for ev in recognized_events if ev.revisado]
-        # Quando um evento reconhecido é revisado: se foi marcado como desconhecido (pessoa_id is None)
-        # ou se teve o rosto corrigido, contabiliza erro real.
-        # Para simplificar: se pessoa_id is None em evento tipo 'reconhecido' revisado, foi erro;
-        # também verificamos se auditoria registrou alteração ou se pessoa_id mudou.
-        corrected_recognitions = sum(1 for ev in recognized_reviewed if ev.pessoa_id is None)
+        # Erro real de identificação: marcado como desconhecido (pessoa_id None)
+        # OU trocado para outra pessoa diferente da prevista originalmente.
+        corrected_recognitions = sum(
+            1
+            for ev in recognized_reviewed
+            if ev.pessoa_id is None
+            or (ev.pessoa_prevista_id is not None and ev.pessoa_id != ev.pessoa_prevista_id)
+        )
 
         review_pct = (len(reviewed_events) / total_events) if total_events > 0 else None
         alert_precision = (

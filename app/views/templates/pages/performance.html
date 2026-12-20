@@ -91,10 +91,12 @@
                         · Sugerido: <strong class="text-success">{{ "%.2f"|format(item.obj.limiar_sugerido) }}</strong>
                         {% endif %}
                     </div>
-                    {% if item.obj.limiar_sugerido is not none and item.obj.limiar_sugerido != item.obj.limiar_usado %}
+                    {% if item.obj.limiar_sugerido is not none and item.obj.limiar_sugerido != item.obj.limiar_usado and not item.obj.simulada and item.obj.limiar_sugerido >= 0.35 and item.obj.n_consultas_impostor >= 30 %}
                     <button type="button" class="btn btn-sm btn-success" onclick="applyThreshold('{{ item.obj.modo }}')">
                         Aplicar limiar sugerido
                     </button>
+                    {% elif item.obj.limiar_sugerido is not none and item.obj.simulada %}
+                    <span class="small text-muted">Avaliação simulada (não aplicável)</span>
                     {% endif %}
                 </div>
                 {% endif %}

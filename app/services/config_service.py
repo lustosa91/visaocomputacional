@@ -19,6 +19,10 @@ from app.services.audit_service import log_audit
 from app.timeutil import utc_now
 
 
+class ConfigValidationError(ValueError):
+    """Erro de validação cruzada entre parâmetros dinâmicos (HTTP 422)."""
+
+
 def get_gallery_version(session: Session) -> int:
     row = session.get(Configuracao, "gallery_version")
     if row is None:
@@ -65,6 +69,17 @@ def update_dynamic_config(
     validated: dict[str, Any] = {}
     for key, raw_val in updates.items():
         validated[key] = validate_dynamic_config_value(key, raw_val)
+
+    merged = get_effective_config(session, settings)
+    merged.update(validated)
+    window = int(merged["confirm_window"])
+    for votes_key in ("confirm_min_votes", "confirm_min_votes_night"):
+        votes = int(merged[votes_key])
+        if votes <= (window // 2) or votes > window:
+            raise ConfigValidationError(
+                f"{votes_key} ({votes}) deve ser maior que metade da janela ({window // 2}) "
+                f"e no máximo igual a confirm_window ({window})."
+            )
 
     for key, val in validated.items():
         row = session.get(Configuracao, key)
