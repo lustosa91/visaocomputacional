@@ -21,6 +21,7 @@ from app.services.enrollment_service import (
     analisar_quadro,
     concluir_cadastro,
     foto_de_camera_para_cadastro,
+    preparar_fotos_cadastro,
 )
 from app.services.people_service import create_person
 from app.sources.sync import SyncInProgressError
@@ -143,18 +144,22 @@ async def api_concluir(
     sync_svc = getattr(request.app.state, "sync_service", None)
 
     def _rodar() -> dict:
+        with rec.engine_exclusivo() as face_engine:
+            preparadas = preparar_fotos_cadastro(settings, face_engine, fotos)
+
         def _exec() -> dict:
             with Session(engine) as sess:
-                with rec.engine_exclusivo() as face_engine:
-                    target_id = pessoa_id
-                    if target_id is None:
-                        target_id = create_person(
-                            sess, nome or "", tipo, admin_id=admin.id, commit=False
-                        ).id
-                    result = concluir_cadastro(sess, settings, face_engine, target_id, admin.id, fotos)
-                    if result["ok"]:
-                        result["pessoa_id"] = target_id
-                    return result
+                target_id = pessoa_id
+                if target_id is None:
+                    target_id = create_person(
+                        sess, nome or "", tipo, admin_id=admin.id, commit=False
+                    ).id
+                result = concluir_cadastro(
+                    sess, settings, None, target_id, admin.id, fotos, preparadas=preparadas
+                )
+                if result["ok"]:
+                    result["pessoa_id"] = target_id
+                return result
 
         if sync_svc is not None:
             with sync_svc.exclusive_write_lock(blocking=False):

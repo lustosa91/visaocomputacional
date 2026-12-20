@@ -223,3 +223,39 @@ def test_o01_sql_pagination_no_blobs_and_retention_no_n_plus_1(app_client):
     ret = run_daily_retention(settings, engine, retencao_dias=30)
     assert ret["eventos_removidos"] >= 1
     assert client.get("/api/avaliacao/historico?page=1&page_size=2").status_code == 200
+
+
+def test_o02_maintenance_no_services_import_and_night_recalc(app_client):
+    import ast
+    from datetime import datetime, timezone
+    from pathlib import Path
+
+    from sqlmodel import Session
+
+    from app.db.maintenance import run_maintenance_if_due
+    from app.models.entities import Configuracao
+    from app.sources.sync import recalculate_night_embeddings
+    from tests.conftest import FakeFaceEngine
+
+    maint_path = Path("app/db/maintenance.py")
+    tree = ast.parse(maint_path.read_text(encoding="utf-8"))
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                assert not alias.name.startswith("app.services")
+        elif isinstance(node, ast.ImportFrom):
+            mod = node.module or ""
+            assert not mod.startswith("app.services")
+
+    _, settings, engine = app_client
+    with Session(engine) as sess:
+        sess.add(Configuracao(chave="retencao_dias", valor="45"))
+        sess.commit()
+
+    # Força horário >= 03:00 local (12:00 UTC -> 09:00 America/Sao_Paulo)
+    now_utc = datetime(2026, 12, 20, 12, 0, tzinfo=timezone.utc)
+    res = run_maintenance_if_due(settings, engine, now_utc=now_utc)
+    assert res["backup"] is True and res["retencao"] is True
+
+    updated = recalculate_night_embeddings(settings, engine, face_engine_factory=FakeFaceEngine)
+    assert updated == 0

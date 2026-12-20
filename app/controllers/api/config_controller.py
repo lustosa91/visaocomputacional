@@ -100,5 +100,8 @@ async def api_recalculate_night_embeddings(
 ) -> dict[str, str]:
     settings = request.app.state.settings
     engine = request.app.state.engine
-    asyncio.create_task(asyncio.to_thread(recalculate_night_embeddings, settings, engine))
+    sync_svc = getattr(request.app.state, "sync_service", None)
+    asyncio.create_task(
+        asyncio.to_thread(recalculate_night_embeddings, settings, engine, None, sync_svc)
+    )
     return {"status": "agendado"}

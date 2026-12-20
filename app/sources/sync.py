@@ -639,16 +639,16 @@ def recalculate_night_embeddings(
     settings: Settings,
     engine: Engine,
     face_engine_factory: Optional[Callable[[Settings], FaceEngineProtocol]] = None,
+    sync_service: Any = None,
 ) -> int:
     """Recalcula embedding_cinza para rostos de fontes quando NIGHT_CLAHE muda (§8.5)."""
     factory = face_engine_factory or InsightFaceEngine
     face_engine = factory(settings)
     prep_label = "clahe" if settings.night_clahe else ""
-    updated = 0
 
     with Session(engine) as session:
         rows = session.exec(
-            select(Rosto, Foto, FonteFotos)
+            select(Rosto.id, Rosto.modo, Rosto.bbox, Foto, FonteFotos)
             .join(Foto, Rosto.foto_id == Foto.id)
             .join(FonteFotos, Foto.fonte_id == FonteFotos.id)
             .where(
@@ -658,41 +658,60 @@ def recalculate_night_embeddings(
             )
         ).all()
 
-        for rosto, photo, fonte in rows:
+        candidates: list[tuple[int, str, str, Path]] = []
+        for rosto_id, modo, bbox_json, photo, fonte in rows:
+            if rosto_id is None:
+                continue
             if fonte.tipo == "drive" and photo.caminho_cache:
                 img_path = Path(photo.caminho_cache)
             elif fonte.caminho_local:
                 img_path = Path(fonte.caminho_local) / photo.id_externo
             else:
                 continue
+            if img_path.exists():
+                candidates.append((int(rosto_id), modo, bbox_json, img_path))
 
-            if not img_path.exists():
+    updates: list[tuple[int, bytes]] = []
+    for rosto_id, modo, bbox_json, img_path in candidates:
+        try:
+            bgr = read_image(img_path)
+            detected = face_engine.detect_faces(
+                bgr,
+                mode=modo,
+                extract_gray_embedding=True,
+            )
+            if not detected:
                 continue
+            target_bbox = json.loads(bbox_json)
+            best = min(
+                detected,
+                key=lambda d: sum(abs(a - b) for a, b in zip(d.bbox, target_bbox)),
+            )
+            if best.embedding_cinza is not None:
+                updates.append((rosto_id, embedding_to_bytes(best.embedding_cinza)))
+        except Exception as exc:
+            logger.warning("Erro ao recalcular embedding_cinza do rosto %s: %s", rosto_id, exc)
 
-            try:
-                bgr = read_image(img_path)
-                detected = face_engine.detect_faces(
-                    bgr,
-                    mode=rosto.modo,
-                    extract_gray_embedding=True,
-                )
-                if not detected:
+    if not updates:
+        return 0
+
+    def _apply_updates() -> int:
+        updated = 0
+        with Session(engine) as session:
+            for rosto_id, emb_bytes in updates:
+                rosto = session.get(Rosto, rosto_id)
+                if rosto is None:
                     continue
-                target_bbox = json.loads(rosto.bbox)
-                best = min(
-                    detected,
-                    key=lambda d: sum(abs(a - b) for a, b in zip(d.bbox, target_bbox)),
-                )
-                if best.embedding_cinza is not None:
-                    rosto.embedding_cinza = embedding_to_bytes(best.embedding_cinza)
-                    rosto.preprocessamento = prep_label
-                    session.add(rosto)
-                    updated += 1
-            except Exception as exc:
-                logger.warning("Erro ao recalcular embedding_cinza do rosto %s: %s", rosto.id, exc)
+                rosto.embedding_cinza = emb_bytes
+                rosto.preprocessamento = prep_label
+                session.add(rosto)
+                updated += 1
+            if updated > 0:
+                increment_gallery_version(session)
+            session.commit()
+        return updated
 
-        if updated > 0:
-            increment_gallery_version(session)
-        session.commit()
-
-    return updated
+    if sync_service is not None:
+        with sync_service.exclusive_write_lock():
+            return _apply_updates()
+    return _apply_updates()

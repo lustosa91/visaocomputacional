@@ -181,18 +181,17 @@ def _unit(v: np.ndarray) -> np.ndarray:
     return v / n if n > 0 else v
 
 
-def concluir_cadastro(
-    session: Session,
+def preparar_fotos_cadastro(
     settings: Settings,
     face_engine: FaceEngineProtocol,
-    pessoa_id: int,
-    admin_id: Optional[int],
     fotos: list[tuple[str, bytes]],
-) -> dict[str, Any]:
-    """Grava as fotos aprovadas com rostos rotulados. Lança LookupError se a pessoa não existe."""
-    pessoa = session.get(Pessoa, pessoa_id)
-    if pessoa is None or not pessoa.ativo:
-        raise LookupError("Pessoa não encontrada.")
+) -> tuple[
+    list[tuple[int, str, bytes, np.ndarray, str, DetectedFace]],
+    list[dict[str, Any]],
+    Optional[np.ndarray],
+    str,
+]:
+    """Executa decodificação e inferência ONNX fora da transação SQLite (O-02)."""
     if len(fotos) > MAX_FOTOS:
         raise ValueError(f"Máximo de {MAX_FOTOS} fotos por cadastro.")
 
@@ -217,8 +216,8 @@ def concluir_cadastro(
             continue
         candidatas.append((idx, angulo, data, bgr, modo, faces[0]))
 
-    # Mesma pessoa: compara com a média das fotos de frente (ou de todas, se não houver frente).
     aceitas = candidatas
+    ref: Optional[np.ndarray] = None
     if candidatas:
         base = [c for c in candidatas if c[1] == "frente"] or candidatas
         ref = _unit(np.mean([_unit(c[5].embedding) for c in base], axis=0))
@@ -233,18 +232,50 @@ def concluir_cadastro(
                 aceitas.append(c)
 
     descartadas.sort(key=lambda d: d["indice"])
+    return aceitas, descartadas, ref, face_engine.model_name
+
+
+def concluir_cadastro(
+    session: Session,
+    settings: Settings,
+    face_engine: Optional[FaceEngineProtocol],
+    pessoa_id: int,
+    admin_id: Optional[int],
+    fotos: list[tuple[str, bytes]],
+    preparadas: Optional[
+        tuple[
+            list[tuple[int, str, bytes, np.ndarray, str, DetectedFace]],
+            list[dict[str, Any]],
+            Optional[np.ndarray],
+            str,
+        ]
+    ] = None,
+) -> dict[str, Any]:
+    """Grava as fotos aprovadas com rostos rotulados. Lança LookupError se a pessoa não existe."""
+    pessoa = session.get(Pessoa, pessoa_id)
+    if pessoa is None or not pessoa.ativo:
+        raise LookupError("Pessoa não encontrada.")
+    if len(fotos) > MAX_FOTOS:
+        raise ValueError(f"Máximo de {MAX_FOTOS} fotos por cadastro.")
+
+    if preparadas is None:
+        assert face_engine is not None
+        aceitas, descartadas, ref, model_name = preparar_fotos_cadastro(settings, face_engine, fotos)
+    else:
+        aceitas, descartadas, ref, model_name = preparadas
+
     if len(aceitas) < MIN_FOTOS_ACEITAS:
         return {"ok": False, "aceitas": 0, "descartadas": descartadas, "minimo": MIN_FOTOS_ACEITAS}
 
     # Compara o lote com o centroide existente da própria pessoa e com os demais moradores ativos.
-    if candidatas:
+    if ref is not None:
         existing_rows = session.exec(
             select(Rosto.pessoa_id, Pessoa.nome, Rosto.embedding)
             .join(Pessoa, Rosto.pessoa_id == Pessoa.id)
             .where(
                 Rosto.status == "rotulado",
                 Pessoa.ativo.is_(True),
-                Rosto.embedding_model == face_engine.model_name,
+                Rosto.embedding_model == model_name,
             )
         ).all()
         by_pid: dict[int, list[np.ndarray]] = {}
@@ -338,7 +369,7 @@ def concluir_cadastro(
                 bbox=json.dumps([round(float(v), 2) for v in face.bbox]),
                 recorte_path=str(recorte),
                 embedding=embedding_to_bytes(face.embedding),
-                embedding_model=face_engine.model_name,
+                embedding_model=model_name,
                 embedding_cinza=embedding_to_bytes(emb_cinza),
                 modo=modo,
                 preprocessamento="clahe" if settings.night_clahe else "",

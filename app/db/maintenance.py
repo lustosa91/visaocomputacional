@@ -13,7 +13,6 @@ from sqlmodel import Session, select
 
 from app.config import Settings
 from app.models.entities import Configuracao, Evento, Foto, Rosto, Sessao
-from app.services.config_service import get_effective_config
 from app.timeutil import to_local, utc_now
 
 logger = logging.getLogger(__name__)
@@ -201,8 +200,13 @@ def run_maintenance_if_due(
     with Session(engine) as session:
         last_bkp = _get_or_set_date_flag(session, "ultima_data_backup")
         last_ret = _get_or_set_date_flag(session, "ultima_data_retencao")
-        cfg = get_effective_config(session, settings)
-        retencao_dias = int(cfg["retencao_dias"])
+        ret_row = session.get(Configuracao, "retencao_dias")
+        retencao_dias = settings.retencao_dias
+        if ret_row is not None:
+            try:
+                retencao_dias = int(json.loads(ret_row.valor))
+            except Exception:
+                pass
 
     did_bkp = False
     did_ret = False
