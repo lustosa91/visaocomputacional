@@ -116,6 +116,10 @@
 {% block scripts_extra %}
 <script src="/static/js/zones-editor.js"></script>
 <script>
+function escHtml(v) {
+    return String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
 const CAM_ID = {{ cam.id }};
 document.addEventListener("DOMContentLoaded", () => {
     window._edZones = window.ZonesEditor("edit-zones-canvas", "ed-zonas", `/api/cameras/${CAM_ID}/snapshot`);
@@ -159,11 +163,11 @@ async function testSavedCamera() {
     box.innerHTML = '<div class="alert alert-info small py-2">Testando conexão...</div>';
     try {
         const res = await window.apiFetch(`/api/cameras/${CAM_ID}/testar`, { method: "POST" });
-        const lines = (res.etapas || []).map((s) => `<li>${s.ok ? "✅" : "❌"} ${s.mensagem}</li>`).join("");
+        const lines = (res.etapas || []).map((s) => `<li>${s.ok ? "✅" : "❌"} ${escHtml(s.mensagem)}</li>`).join("");
         box.innerHTML = `<div class="alert ${res.ok ? "alert-success" : "alert-danger"} small py-2"><ul class="mb-0 ps-3">${lines}</ul></div>`;
         if (res.snapshot_base64 && window._edZones) window._edZones.setImage(res.snapshot_base64);
     } catch (e) {
-        box.innerHTML = `<div class="alert alert-danger small py-2">${e.message}</div>`;
+        box.innerHTML = `<div class="alert alert-danger small py-2">${escHtml(e.message)}</div>`;
     }
 }
 

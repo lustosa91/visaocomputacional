@@ -306,7 +306,7 @@ async function runConnectionTest() {
         let html = '<ul class="list-group list-group-flush small mb-2">';
         for (const st of res.etapas || []) {
             const icon = st.ok ? '<i class="bi bi-check-circle-fill text-success me-1"></i>' : '<i class="bi bi-x-circle-fill text-danger me-1"></i>';
-            html += `<li class="list-group-item px-0 py-1">${icon}${st.mensagem}</li>`;
+            html += `<li class="list-group-item px-0 py-1">${icon}${escHtml(st.mensagem)}</li>`;
         }
         html += '</ul>';
         if (res.ok && res.snapshot_base64 && window._wizZones) {
@@ -315,7 +315,7 @@ async function runConnectionTest() {
         }
         box.innerHTML = html;
     } catch (e) {
-        box.innerHTML = `<div class="alert alert-danger small py-1">${e.message}</div>`;
+        box.innerHTML = `<div class="alert alert-danger small py-1">${escHtml(e.message)}</div>`;
     } finally {
         btn.disabled = false;
     }
