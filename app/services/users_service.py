@@ -14,7 +14,7 @@ from app.security.passwords import (
     hash_password,
     validate_password_policy,
 )
-from app.security.ratelimit import check_login_lockout
+from app.security.ratelimit import get_locked_emails_any_ip
 from app.security.sessions import revoke_session, revoke_user_sessions, summarize_user_agent
 from app.services.audit_service import log_audit
 from app.timeutil import ensure_utc, utc_now
@@ -55,9 +55,10 @@ def list_users_detailed(db: Session, settings: Settings) -> list[dict[str, Any]]
     for link in cam_links:
         cams_by_user.setdefault(link.usuario_id, []).append(link.camera_id)
 
+    locked_emails = get_locked_emails_any_ip(db, users, settings)
     result: list[dict[str, Any]] = []
     for u in users:
-        blocked, _ = check_login_lockout(db, u.email, "__admin_check__", settings)
+        blocked = u.email in locked_emails
         result.append(
             {
                 "id": u.id,

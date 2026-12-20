@@ -89,6 +89,59 @@ def check_login_lockout(
     return False, 0
 
 
+def get_locked_emails_any_ip(
+    db: Session,
+    users: list[Usuario],
+    settings: Settings,
+) -> set[str]:
+    """Retorna e-mails bloqueados em qualquer IP na janela atual (para listagem admin em 2 queries)."""
+    if not users:
+        return set()
+    now = utc_now()
+    window_start = now - timedelta(minutes=settings.login_lock_minutes)
+    attempts = db.exec(
+        select(TentativaLogin)
+        .where(TentativaLogin.criado_em >= window_start)
+        .order_by(TentativaLogin.criado_em.desc())
+    ).all()
+    if not attempts:
+        return set()
+
+    unlock_by_email = {
+        u.email: ensure_utc(u.desbloqueado_em)
+        for u in users
+        if u.desbloqueado_em is not None
+    }
+    last_success_by_pair: dict[tuple[str, str], object] = {}
+    for att in attempts:
+        if att.sucesso:
+            pair = (att.email, att.ip)
+            if pair not in last_success_by_pair:
+                last_success_by_pair[pair] = ensure_utc(att.criado_em)
+
+    fails_by_pair: dict[tuple[str, str], int] = {}
+    for att in attempts:
+        if att.sucesso:
+            continue
+        pair = (att.email, att.ip)
+        dt = ensure_utc(att.criado_em)
+        cutoff = window_start
+        u_dt = unlock_by_email.get(att.email)
+        if u_dt is not None and u_dt > cutoff:
+            cutoff = u_dt
+        s_dt = last_success_by_pair.get(pair)
+        if s_dt is not None and s_dt > cutoff:  # type: ignore[operator]
+            cutoff = s_dt  # type: ignore[assignment]
+        if dt > cutoff:
+            fails_by_pair[pair] = fails_by_pair.get(pair, 0) + 1
+
+    return {
+        email
+        for (email, _ip), cnt in fails_by_pair.items()
+        if cnt >= settings.login_max_fails_account
+    }
+
+
 def record_login_attempt(
     db: Session,
     email: str,

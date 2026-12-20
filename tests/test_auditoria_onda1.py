@@ -153,3 +153,32 @@ def test_s02_ssrf_bypasses_blocked_in_custom_drivers_and_link_local(app_client):
             headers={"X-CSRF-Token": csrf},
         )
         assert rt.status_code == 200 and rt.json()["ok"] is False
+
+
+def test_b01_locked_user_shows_blocked_and_unlock_button_in_admin(app_client):
+    client, settings, engine = app_client
+    settings.trusted_proxies = "127.0.0.1,testclient"
+    client.cookies.clear()
+
+    # 5 falhas de IP 10.0.0.5 no usuário vis@casa.local
+    for _ in range(5):
+        r = client.post(
+            "/api/auth/login",
+            json={"email": "vis@casa.local", "senha": "errada"},
+            headers={"X-Forwarded-For": "10.0.0.5"},
+        )
+        assert r.status_code == 401
+
+    r_adm = client.post("/api/auth/login", json={"email": "admin@casa.local", "senha": "SenhaForte123!"})
+    assert r_adm.status_code == 200
+    csrf = r_adm.json()["csrf_token"]
+
+    users = client.get("/api/usuarios").json()
+    vis = next(u for u in users if u["email"] == "vis@casa.local")
+    assert vis["bloqueado"] is True
+    assert "Desbloquear" in client.get("/admin/usuarios").text
+
+    assert client.post(f"/api/usuarios/{vis['id']}/desbloquear", headers={"X-CSRF-Token": csrf}).status_code == 200
+    users_after = client.get("/api/usuarios").json()
+    vis_after = next(u for u in users_after if u["email"] == "vis@casa.local")
+    assert vis_after["bloqueado"] is False
