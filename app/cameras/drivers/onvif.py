@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from urllib.parse import urlparse
 
 from app.cameras.drivers.base import (
@@ -10,6 +11,8 @@ from app.cameras.drivers.base import (
     StreamUrls,
     build_masked_and_real,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class OnvifError(RuntimeError):
@@ -82,55 +85,57 @@ class OnvifDriver:
             raise OnvifError("Informe o host/IP da câmera ONVIF.")
 
         camera = ONVIFCamera(host, port_onvif, user, pwd)
+        profile_infos: list[dict] = []
         try:
-            await camera.update_xaddrs()
-            media = await camera.create_media_service()
-            profiles = await media.GetProfiles()
-        except Exception as exc:
-            msg = str(exc).lower()
-            if "not authorized" in msg or "security" in msg or "timestamp" in msg or "401" in msg:
+            try:
+                await camera.update_xaddrs()
+                media = await camera.create_media_service()
+                profiles = await media.GetProfiles()
+            except Exception as exc:
+                msg = str(exc).lower()
+                if "not authorized" in msg or "security" in msg or "timestamp" in msg or "401" in msg:
+                    raise OnvifError(
+                        "Falha na autenticação ONVIF (WS-Security). Confira usuário/senha ou acerte a data e hora da câmera."
+                    ) from exc
                 raise OnvifError(
-                    "Falha na autenticação ONVIF (WS-Security). Confira usuário/senha ou acerte a data e hora da câmera."
+                    f"ONVIF não respondeu na porta {port_onvif} em {host}."
                 ) from exc
-            raise OnvifError(
-                f"ONVIF não respondeu na porta {port_onvif} em {host}."
-            ) from exc
+
+            if not profiles:
+                raise OnvifError("Nenhum perfil de mídia retornado pela câmera ONVIF.")
+
+            for prof in profiles:
+                try:
+                    req = media.create_type("GetStreamUri")
+                    req.ProfileToken = prof.token
+                    req.StreamSetup = {
+                        "Stream": "RTP-Unicast",
+                        "Transport": {"Protocol": "RTSP"},
+                    }
+                    uri_resp = await media.GetStreamUri(req)
+                    uri = str(uri_resp.Uri)
+                    width = 0
+                    height = 0
+                    if getattr(prof, "VideoEncoderConfiguration", None) and prof.VideoEncoderConfiguration.Resolution:
+                        width = int(prof.VideoEncoderConfiguration.Resolution.Width or 0)
+                        height = int(prof.VideoEncoderConfiguration.Resolution.Height or 0)
+                    profile_infos.append(
+                        {
+                            "token": str(prof.token),
+                            "nome": str(getattr(prof, "Name", prof.token)),
+                            "uri": uri,
+                            "pixels": width * height,
+                            "resolucao": f"{width}x{height}" if width > 0 else "—",
+                        }
+                    )
+                except Exception as exc:
+                    logger.warning("Falha ao consultar GetStreamUri do perfil ONVIF %s: %s", getattr(prof, "token", "?"), exc)
+                    continue
         finally:
             try:
                 await camera.close()
             except Exception:
                 pass
-
-        if not profiles:
-            raise OnvifError("Nenhum perfil de mídia retornado pela câmera ONVIF.")
-
-        profile_infos: list[dict] = []
-        for prof in profiles:
-            try:
-                req = media.create_type("GetStreamUri")
-                req.ProfileToken = prof.token
-                req.StreamSetup = {
-                    "Stream": "RTP-Unicast",
-                    "Transport": {"Protocol": "RTSP"},
-                }
-                uri_resp = await media.GetStreamUri(req)
-                uri = str(uri_resp.Uri)
-                width = 0
-                height = 0
-                if getattr(prof, "VideoEncoderConfiguration", None) and prof.VideoEncoderConfiguration.Resolution:
-                    width = int(prof.VideoEncoderConfiguration.Resolution.Width or 0)
-                    height = int(prof.VideoEncoderConfiguration.Resolution.Height or 0)
-                profile_infos.append(
-                    {
-                        "token": str(prof.token),
-                        "nome": str(getattr(prof, "Name", prof.token)),
-                        "uri": uri,
-                        "pixels": width * height,
-                        "resolucao": f"{width}x{height}" if width > 0 else "—",
-                    }
-                )
-            except Exception:
-                continue
 
         if not profile_infos:
             raise OnvifError("Não foi possível obter URIs RTSP dos perfis ONVIF.")
