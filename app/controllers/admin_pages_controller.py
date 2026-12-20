@@ -297,6 +297,16 @@ def page_admin_person_detail(
     return templates.TemplateResponse(request, "pages/person_detail.html", ctx)
 
 
+def _cameras_para_cadastro(session: Session) -> list[dict]:
+    """Câmeras habilitadas que podem servir de fonte de imagem no cadastro guiado."""
+    cams = session.exec(
+        select(Camera)
+        .where(Camera.habilitada == True, Camera.arquivada == False)  # noqa: E712
+        .order_by(Camera.ordem, Camera.nome)
+    ).all()
+    return [{"id": c.id, "nome": c.nome} for c in cams]
+
+
 @router.get("/admin/cadastrar-pessoa", response_class=HTMLResponse)
 def page_admin_enroll_new_person(
     request: Request,
@@ -310,7 +320,7 @@ def page_admin_enroll_new_person(
     sess, user = guard
     ctx = build_page_base_ctx(request, sess, user, session, "enroll")
     ativos = [p for p in list_people_with_counts(session) if p.get("ativo", True)]
-    ctx.update({"person": None, "people": ativos})
+    ctx.update({"person": None, "people": ativos, "cameras_cadastro": _cameras_para_cadastro(session)})
     return templates.TemplateResponse(request, "pages/enrollment.html", ctx)
 
 
@@ -329,7 +339,7 @@ def page_admin_guided_enrollment(
     if person is None or not person.ativo:
         raise HTTPException(status_code=404, detail="Pessoa não encontrada.")
     ctx = build_page_base_ctx(request, sess, user, session, "people")
-    ctx.update({"person": person})
+    ctx.update({"person": person, "cameras_cadastro": _cameras_para_cadastro(session)})
     return templates.TemplateResponse(request, "pages/enrollment.html", ctx)
 
 

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import base64
+import time
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
@@ -15,8 +17,10 @@ from app.services.browser_camera_service import MAX_FRAME_BYTES, obter_recognize
 from app.services.enrollment_service import (
     MAX_FOTOS,
     QuadroInvalidoError,
+    analisar_bgr,
     analisar_quadro,
     concluir_cadastro,
+    foto_de_camera_para_cadastro,
 )
 from app.services.people_service import create_person
 from app.sources.sync import SyncInProgressError
@@ -25,6 +29,8 @@ from app.vision.pose import ALVOS
 router = APIRouter(prefix="/api/cadastro-guiado", tags=["cadastro-guiado"])
 
 _MSG_GRANDE = "Imagem grande demais (máx. 3 MB)."
+# Quadro mais velho que isso (s) não serve: a câmera está travada ou sem sinal.
+IDADE_MAX_QUADRO_CAMERA_S = 3.0
 
 
 @router.post("/analisar")
@@ -54,6 +60,45 @@ async def api_analisar(
         return await asyncio.to_thread(_rodar)
     except QuadroInvalidoError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/analisar-camera")
+async def api_analisar_camera(
+    request: Request,
+    camera_id: int = Query(..., gt=0),
+    alvo: str = Query(...),
+    ref_pitch: Optional[float] = Query(default=None, ge=0.0, le=2.0),
+    _: None = Depends(verify_csrf),
+    __: Usuario = Depends(require_admin),
+) -> dict:
+    """Analisa o quadro mais recente de uma câmera cadastrada (cadastro com câmera IP).
+
+    Quando o ângulo foi atingido devolve também a foto (`quadro_jpeg_b64`) para o navegador
+    juntar às capturas; a conclusão é a mesma do cadastro pelo celular.
+    """
+    if alvo not in ALVOS:
+        raise HTTPException(status_code=400, detail=f"Ângulo inválido. Use: {', '.join(ALVOS)}.")
+    manager = getattr(request.app.state, "camera_manager", None)
+    cap = manager.get_captures_snapshot().get(camera_id) if manager is not None else None
+    if cap is None:
+        raise HTTPException(status_code=404, detail="Esta câmera não está ativa no momento.")
+    frame, frame_ts, _modo, _ativo = cap.get_latest_for_inference()
+    if frame is None or frame_ts <= 0 or (time.monotonic() - frame_ts) > IDADE_MAX_QUADRO_CAMERA_S:
+        raise HTTPException(
+            status_code=409,
+            detail="A câmera está sem imagem agora. Confira se ela está online e tente de novo.",
+        )
+
+    rec = obter_recognizer(request.app)
+
+    def _rodar() -> dict:
+        with rec.engine_exclusivo() as face_engine:
+            res = analisar_bgr(face_engine, frame, alvo, ref_pitch, camera_fixa=True)
+        if res["capturavel"]:
+            res["quadro_jpeg_b64"] = base64.b64encode(foto_de_camera_para_cadastro(frame)).decode("ascii")
+        return res
+
+    return await asyncio.to_thread(_rodar)
 
 
 @router.post("/concluir")

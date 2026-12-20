@@ -19,7 +19,7 @@ import numpy as np
 from sqlmodel import Session, select
 
 from app.config import Settings
-from app.imageio import compute_color_diff, crop_with_margin, write_image
+from app.imageio import compute_color_diff, crop_with_margin, encode_jpeg, write_image
 from app.models.entities import (
     FonteFotos,
     Foto,
@@ -45,6 +45,17 @@ DICAS_QUALIDADE = {
     "borrado": "Imagem tremida: segure o celular firme",
     "pose_invalida": "Virou demais: volte um pouco",
 }
+
+
+# Com câmera fixa (IP) quem se mexe é a pessoa, não o aparelho.
+DICAS_CAMERA_FIXA = {
+    "Aproxime o celular do rosto": "Peça para a pessoa chegar mais perto da câmera",
+    "Imagem tremida: segure o celular firme": "Imagem borrada: peça para a pessoa ficar parada um instante",
+    "Enquadre o rosto da pessoa na moldura": "Peça para a pessoa ficar de frente para a câmera",
+}
+
+# Foto enviada ao cadastro a partir de câmera IP: lado maior limitado (cabe no limite de upload).
+LADO_MAX_FOTO_CAMERA = 1920
 
 
 class QuadroInvalidoError(ValueError):
@@ -74,9 +85,40 @@ def analisar_quadro(
     alvo: str,
     ref_pitch: Optional[float],
 ) -> dict[str, Any]:
+    return analisar_bgr(face_engine, _decodificar(data), alvo, ref_pitch)
+
+
+def analisar_bgr(
+    face_engine: FaceEngineProtocol,
+    bgr: np.ndarray,
+    alvo: str,
+    ref_pitch: Optional[float],
+    camera_fixa: bool = False,
+) -> dict[str, Any]:
+    """Analisa um quadro já decodificado. `camera_fixa` adapta as dicas para câmera IP."""
+    res = _analisar(face_engine, bgr, alvo, ref_pitch)
+    if camera_fixa and res.get("dica"):
+        res["dica"] = DICAS_CAMERA_FIXA.get(res["dica"], res["dica"])
+    return res
+
+
+def foto_de_camera_para_cadastro(bgr: np.ndarray) -> bytes:
+    """JPEG do quadro da câmera IP para guardar como foto do cadastro (lado maior ≤ 1920 px)."""
+    h, w = bgr.shape[:2]
+    escala = min(1.0, LADO_MAX_FOTO_CAMERA / float(max(h, w)))
+    if escala < 1.0:
+        bgr = cv2.resize(bgr, (int(round(w * escala)), int(round(h * escala))), interpolation=cv2.INTER_AREA)
+    return encode_jpeg(bgr, quality=90)
+
+
+def _analisar(
+    face_engine: FaceEngineProtocol,
+    bgr: np.ndarray,
+    alvo: str,
+    ref_pitch: Optional[float],
+) -> dict[str, Any]:
     if alvo not in ALVOS:
         raise ValueError(f"Ângulo desconhecido: {alvo!r}.")
-    bgr = _decodificar(data)
     h, w = bgr.shape[:2]
     faces = face_engine.detect_faces(bgr, mode="dia")
 
