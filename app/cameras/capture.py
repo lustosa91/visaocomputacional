@@ -232,15 +232,36 @@ class CameraCaptureThread(threading.Thread):
                 if (now_mono - self._last_annotations_ts) <= 1.0
                 else []
             )
-        annotated = draw_annotations(frame, anns, mode=self.get_effective_mode())
-        h, w = annotated.shape[:2]
+        h, w = frame.shape[:2]
+        target = frame
+        scaled_anns = anns
         if w > self.settings.live_max_width and w > 0:
             scale = self.settings.live_max_width / float(w)
-            annotated = cv2.resize(
-                annotated,
-                (self.settings.live_max_width, max(1, int(round(h * scale)))),
+            new_w = self.settings.live_max_width
+            new_h = max(1, int(round(h * scale)))
+            target = cv2.resize(
+                frame,
+                (new_w, new_h),
                 interpolation=cv2.INTER_AREA,
             )
+            if anns:
+                sx = new_w / float(w)
+                sy = new_h / float(h)
+                scaled_anns = [
+                    FrameAnnotation(
+                        bbox=[
+                            a.bbox[0] * sx,
+                            a.bbox[1] * sy,
+                            a.bbox[2] * sx,
+                            a.bbox[3] * sy,
+                        ],
+                        label=a.label,
+                        score=a.score,
+                        recognized=a.recognized,
+                    )
+                    for a in anns
+                ]
+        annotated = draw_annotations(target, scaled_anns, mode=self.get_effective_mode())
         jpg = encode_jpeg(annotated, quality=80)
         with self._live_lock:
             self._live_jpeg = jpg
@@ -299,7 +320,12 @@ class CameraCaptureThread(threading.Thread):
                         backoff = min(30.0, backoff * 2.0)
                         continue
 
-                    cap = open_capture(url, transporte=tr, is_webcam=is_webcam)
+                    cap = open_capture(
+                        url,
+                        transporte=tr,
+                        is_webcam=is_webcam,
+                        timeout_ms=int(self.settings.rtsp_timeout_seconds * 1000),
+                    )
                     if not cap.isOpened():
                         cap.release()
                         cap = None

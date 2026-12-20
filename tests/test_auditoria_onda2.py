@@ -63,3 +63,65 @@ def test_b02_s06_eventhub_decouples_telegram_and_filters_sync_for_viewer(app_cli
         await hub.stop()
 
     asyncio.run(_run())
+
+
+def test_v01_opener_buffersize_timeout_and_resize_before_draw(app_client, monkeypatch):
+    import cv2
+    import numpy as np
+
+    from app.cameras import capture as cap_mod
+    from app.cameras.opener import open_capture
+    from app.models.entities import Camera
+    from app.vision.tracker import FrameAnnotation
+
+    _, settings, engine = app_client
+
+    calls: list[tuple] = []
+
+    class _FakeCap:
+        def __init__(self, source, backend, params=None):
+            calls.append(("init", source, backend, params))
+            self.set_calls: list[tuple[int, int]] = []
+
+        def isOpened(self) -> bool:
+            return True
+
+        def set(self, prop: int, val: int) -> bool:
+            self.set_calls.append((prop, val))
+            return True
+
+    monkeypatch.setattr(cv2, "VideoCapture", _FakeCap)
+    cap = open_capture("rtsp://192.168.1.50:554/onvif1", transporte="udp", timeout_ms=12000)
+    assert calls[0][1] == "rtsp://192.168.1.50:554/onvif1"
+    if hasattr(cv2, "CAP_PROP_OPEN_TIMEOUT_MSEC"):
+        assert 12000 in calls[0][3]
+    if hasattr(cv2, "CAP_PROP_BUFFERSIZE"):
+        assert (cv2.CAP_PROP_BUFFERSIZE, 1) in cap.set_calls
+
+    settings.live_max_width = 640
+    cam = Camera(id=1, nome="Garagem", driver="yoosee", habilitada=True)
+    thread = cap_mod.CameraCaptureThread(
+        cam=cam,
+        settings=settings,
+        engine=engine,
+    )
+    orig_ann = FrameAnnotation(bbox=[300.0, 150.0, 600.0, 450.0], label="Teste", score=0.9, recognized=True)
+    now_mono = time.monotonic()
+    with thread._live_lock:
+        thread._last_annotations = [orig_ann]
+        thread._last_annotations_ts = now_mono
+
+    drawn: list[tuple[tuple[int, ...], list[float]]] = []
+
+    def _fake_draw(img, anns, mode="dia"):
+        drawn.append((img.shape, list(anns[0].bbox)))
+        return img
+
+    monkeypatch.setattr(cap_mod, "draw_annotations", _fake_draw)
+    frame_1080p = np.zeros((1080, 1920, 3), dtype=np.uint8)
+    thread._update_live_jpeg(frame_1080p, now_mono)
+
+    assert len(drawn) == 1
+    assert drawn[0][0][1] == 640
+    assert drawn[0][1] == [100.0, 50.0, 200.0, 150.0]
+    assert orig_ann.bbox == [300.0, 150.0, 600.0, 450.0]
