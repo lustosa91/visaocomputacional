@@ -1,4 +1,4 @@
-"""Realce do recorte do rosto para o alerta: amplia, ajusta contraste e dá nitidez.
+"""Realce do recorte do rosto para o alerta: amplia, dá nitidez e corrige contraste se apagado.
 
 Só operações clássicas de imagem (sem IA generativa): nada é inventado no rosto, os traços que
 aparecem são os que a câmera captou. O arquivo original do evento não é alterado.
@@ -19,6 +19,7 @@ logger = logging.getLogger(__name__)
 LADO_MAIOR_ALVO = 720  # px: tamanho bom para ver no celular
 AMPLIACAO_MAX = 4.0  # acima disso a ampliação só mostra borrão maior
 NITIDEZ = 0.2
+CONTRASTE_MINIMO = 40.0  # desvio da luminância abaixo do qual a imagem é considerada apagada
 
 
 def realcar_rosto(bgr: np.ndarray) -> np.ndarray:
@@ -38,11 +39,13 @@ def realcar_rosto(bgr: np.ndarray) -> np.ndarray:
             img, (round(w * escala), round(h * escala)), interpolation=cv2.INTER_LANCZOS4
         )
 
-    # 3) Contraste local só na luminância (cores do rosto preservadas).
+    # 3) Contraste local só na luminância e só em imagem apagada (escura/lavada). Os recortes da
+    # câmera de dia já vêm com contraste alto (desvio ~55-67): reforçar estoura a foto.
     lab = cv2.cvtColor(img, cv2.COLOR_BGR2LAB)
     lum, a, b = cv2.split(lab)
-    lum = cv2.createCLAHE(clipLimit=1.0, tileGridSize=(4, 4)).apply(lum)
-    img = cv2.cvtColor(cv2.merge((lum, a, b)), cv2.COLOR_LAB2BGR)
+    if float(lum.std()) < CONTRASTE_MINIMO:
+        lum = cv2.createCLAHE(clipLimit=1.0, tileGridSize=(4, 4)).apply(lum)
+        img = cv2.cvtColor(cv2.merge((lum, a, b)), cv2.COLOR_LAB2BGR)
 
     # 4) Nitidez suave (unsharp mask). Mais que isso realça os blocos do JPEG da câmera e cria
     # contornos escuros em volta dos traços.
