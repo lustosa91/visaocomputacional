@@ -292,6 +292,7 @@ class DrivePhotoSource:
         return results
 
     def materialize_file(self, item: SourceFile) -> Path:
+        from googleapiclient.errors import HttpError
         from googleapiclient.http import MediaIoBaseDownload
 
         svc = self._get_service()
@@ -303,12 +304,34 @@ class DrivePhotoSource:
         target = self.cache_dir / f"{item.id_externo}{ext}"
         tmp_target = self.cache_dir / f".tmp_{item.id_externo}{ext}"
 
-        request = svc.files().get_media(fileId=item.id_externo, supportsAllDrives=True)
-        with tmp_target.open("wb") as fh:
-            downloader = MediaIoBaseDownload(fh, request)
-            done = False
-            while not done:
-                _, done = downloader.next_chunk()
-
-        tmp_target.replace(target)
-        return target
+        last_exc: Exception | None = None
+        for attempt in range(3):
+            try:
+                request = svc.files().get_media(fileId=item.id_externo, supportsAllDrives=True)
+                with tmp_target.open("wb") as fh:
+                    downloader = MediaIoBaseDownload(fh, request)
+                    done = False
+                    while not done:
+                        _, done = downloader.next_chunk()
+                tmp_target.replace(target)
+                return target
+            except HttpError as exc:
+                tmp_target.unlink(missing_ok=True)
+                status = getattr(getattr(exc, "resp", None), "status", None)
+                last_exc = exc
+                if status in (429, 500, 502, 503, 504) and attempt < 2:
+                    time.sleep(1.0 * (attempt + 1))
+                    continue
+                raise
+            except OSError as exc:
+                tmp_target.unlink(missing_ok=True)
+                last_exc = exc
+                if attempt < 2:
+                    time.sleep(1.0 * (attempt + 1))
+                    continue
+                raise
+            except Exception:
+                tmp_target.unlink(missing_ok=True)
+                raise
+        assert last_exc is not None
+        raise last_exc

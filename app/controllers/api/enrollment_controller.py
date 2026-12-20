@@ -8,7 +8,6 @@ from typing import Optional
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from sqlmodel import Session
 
-from app.db.session import get_session
 from app.models.entities import Usuario
 from app.security.csrf import verify_csrf
 from app.security.deps import require_admin
@@ -19,6 +18,7 @@ from app.services.enrollment_service import (
     analisar_quadro,
     concluir_cadastro,
 )
+from app.sources.sync import SyncInProgressError
 from app.vision.pose import ALVOS
 
 router = APIRouter(prefix="/api/cadastro-guiado", tags=["cadastro-guiado"])
@@ -63,7 +63,6 @@ async def api_concluir(
     angulos: list[str] = Form(...),
     _: None = Depends(verify_csrf),
     admin: Usuario = Depends(require_admin),
-    session: Session = Depends(get_session),
 ) -> dict:
     if len(arquivos) != len(angulos):
         raise HTTPException(status_code=400, detail="Cada foto precisa do seu ângulo.")
@@ -81,13 +80,27 @@ async def api_concluir(
 
     rec = obter_recognizer(request.app)
     settings = request.app.state.settings
+    engine = request.app.state.engine
+    sync_svc = getattr(request.app.state, "sync_service", None)
 
     def _rodar() -> dict:
-        with rec.engine_exclusivo() as face_engine:
-            return concluir_cadastro(session, settings, face_engine, pessoa_id, admin.id, fotos)
+        def _exec() -> dict:
+            with Session(engine) as sess:
+                with rec.engine_exclusivo() as face_engine:
+                    return concluir_cadastro(sess, settings, face_engine, pessoa_id, admin.id, fotos)
+
+        if sync_svc is not None:
+            with sync_svc.exclusive_write_lock(blocking=False):
+                return _exec()
+        return _exec()
 
     try:
         res = await asyncio.to_thread(_rodar)
+    except SyncInProgressError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Sincronização já em andamento (execucao_id={exc.execucao_id}).",
+        ) from exc
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 

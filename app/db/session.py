@@ -35,7 +35,7 @@ def create_db_engine(db_path: Path) -> Engine:
         cursor.execute("PRAGMA journal_mode=WAL;")
         cursor.execute("PRAGMA synchronous=NORMAL;")
         cursor.execute("PRAGMA foreign_keys=ON;")
-        cursor.execute("PRAGMA busy_timeout=5000;")
+        cursor.execute("PRAGMA busy_timeout=15000;")
         cursor.close()
 
     _ENGINE_CACHE[url] = engine

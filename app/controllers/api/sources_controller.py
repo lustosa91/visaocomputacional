@@ -152,13 +152,33 @@ async def api_upload_photos(
         content = await f.read()
         payload_bytes.append((f.filename or "foto.jpg", content))
 
+    sync_svc = request.app.state.sync_service
     try:
-        res = process_uploaded_bytes(payload_bytes, settings, session)
+        exec_row = sync_svc.create_execution(fonte_id=upload_fonte.id, disparo="envio")
+    except SyncInProgressError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Sincronização já em andamento (execucao_id={exc.execucao_id}).",
+        ) from exc
+
+    engine = request.app.state.engine
+
+    def _process_upload() -> dict:
+        with Session(engine) as s_up:
+            return process_uploaded_bytes(payload_bytes, settings, s_up)
+
+    try:
+        res = await asyncio.to_thread(_process_upload)
     except ValueError as exc:
+        sync_svc.cancel_execution(exec_row.id)
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception:
+        sync_svc.cancel_execution(exec_row.id)
+        raise
 
     accepted_paths = res["accepted_paths"]
     if not accepted_paths:
+        sync_svc.cancel_execution(exec_row.id)
         return JSONResponse(
             status_code=202,
             content={
@@ -183,15 +203,6 @@ async def api_upload_photos(
         detalhe={"aceitos": len(accepted_paths), "duplicados": len(res["duplicates"])},
     )
     session.commit()
-
-    sync_svc = request.app.state.sync_service
-    try:
-        exec_row = sync_svc.create_execution(fonte_id=upload_fonte.id, disparo="envio")
-    except SyncInProgressError as exc:
-        raise HTTPException(
-            status_code=409,
-            detail=f"Sincronização já em andamento (execucao_id={exc.execucao_id}).",
-        ) from exc
 
     asyncio.create_task(
         asyncio.to_thread(
