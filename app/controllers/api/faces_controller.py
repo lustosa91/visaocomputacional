@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-import asyncio
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse
 from sqlmodel import Session
 
@@ -78,7 +77,11 @@ def api_face_crop(
     return FileResponse(path, media_type="image/jpeg")
 
 
-def _schedule_post_label_tasks(request: Request, affected_count: int) -> None:
+def _schedule_post_label_tasks(
+    request: Request,
+    affected_count: int,
+    background_tasks: BackgroundTasks,
+) -> None:
     eval_svc = getattr(request.app.state, "eval_service", None)
     if eval_svc is not None:
         eval_svc.schedule_debounced()
@@ -91,16 +94,14 @@ def _schedule_post_label_tasks(request: Request, affected_count: int) -> None:
             with Session(engine) as sess:
                 run_clustering_and_suggestions(sess, settings)
 
-        try:
-            asyncio.get_running_loop().create_task(asyncio.to_thread(_recluster))
-        except RuntimeError:
-            pass
+        background_tasks.add_task(_recluster)
 
 
 @router.post("/rotular")
-async def api_label_faces(
+def api_label_faces(
     payload: FaceLabelRequest,
     request: Request,
+    background_tasks: BackgroundTasks,
     _: None = Depends(verify_csrf),
     admin: Usuario = Depends(require_admin),
     session: Session = Depends(get_session),
@@ -111,14 +112,15 @@ async def api_label_faces(
         pessoa_id=payload.pessoa_id,
         admin_id=admin.id,
     )
-    _schedule_post_label_tasks(request, count)
+    _schedule_post_label_tasks(request, count, background_tasks)
     return {"status": "ok", "atualizados": count, "avisos": avisos}
 
 
 @router.post("/aceitar-sugestao")
-async def api_accept_suggestions(
+def api_accept_suggestions(
     payload: FaceBatchRequest,
     request: Request,
+    background_tasks: BackgroundTasks,
     _: None = Depends(verify_csrf),
     admin: Usuario = Depends(require_admin),
     session: Session = Depends(get_session),
@@ -128,14 +130,15 @@ async def api_accept_suggestions(
         rosto_ids=payload.rosto_ids,
         admin_id=admin.id,
     )
-    _schedule_post_label_tasks(request, count)
+    _schedule_post_label_tasks(request, count, background_tasks)
     return {"status": "ok", "atualizados": count}
 
 
 @router.post("/ignorar")
-async def api_ignore_faces(
+def api_ignore_faces(
     payload: FaceBatchRequest,
     request: Request,
+    background_tasks: BackgroundTasks,
     _: None = Depends(verify_csrf),
     admin: Usuario = Depends(require_admin),
     session: Session = Depends(get_session),
@@ -145,14 +148,15 @@ async def api_ignore_faces(
         rosto_ids=payload.rosto_ids,
         admin_id=admin.id,
     )
-    _schedule_post_label_tasks(request, count)
+    _schedule_post_label_tasks(request, count, background_tasks)
     return {"status": "ok", "atualizados": count}
 
 
 @router.post("/desfazer")
-async def api_undo_faces(
+def api_undo_faces(
     payload: FaceBatchRequest,
     request: Request,
+    background_tasks: BackgroundTasks,
     _: None = Depends(verify_csrf),
     admin: Usuario = Depends(require_admin),
     session: Session = Depends(get_session),
@@ -162,5 +166,5 @@ async def api_undo_faces(
         rosto_ids=payload.rosto_ids,
         admin_id=admin.id,
     )
-    _schedule_post_label_tasks(request, count)
+    _schedule_post_label_tasks(request, count, background_tasks)
     return {"status": "ok", "atualizados": count}

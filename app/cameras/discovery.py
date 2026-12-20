@@ -131,16 +131,7 @@ class DiscoveryManager:
             else:
                 results = await self._run_rtsp_scan()
 
-            with Session(self.engine) as session:
-                cams = session.exec(select(Camera).where(Camera.arquivada.is_(False))).all()
-                registered_hosts = {c.host for c in cams if c.host}
-                registered_eps = {c.onvif_endpoint for c in cams if c.onvif_endpoint}
-
-            for item in results:
-                item["ja_cadastrada"] = (
-                    item.get("ip") in registered_hosts
-                    or (item.get("endpoint") and item.get("endpoint") in registered_eps)
-                )
+            await asyncio.to_thread(self._mark_registered_cameras, results)
 
             self._tasks[task_id]["status"] = "ok"
             self._tasks[task_id]["resultados"] = results
@@ -152,6 +143,18 @@ class DiscoveryManager:
             self._active_task_id = None
             if self._lock.locked():
                 self._lock.release()
+
+    def _mark_registered_cameras(self, results: list[dict[str, Any]]) -> None:
+        with Session(self.engine) as session:
+            cams = session.exec(select(Camera).where(Camera.arquivada.is_(False))).all()
+            registered_hosts = {c.host for c in cams if c.host}
+            registered_eps = {c.onvif_endpoint for c in cams if c.onvif_endpoint}
+
+        for item in results:
+            item["ja_cadastrada"] = (
+                item.get("ip") in registered_hosts
+                or (item.get("endpoint") and item.get("endpoint") in registered_eps)
+            )
 
     def _run_onvif_ws_discovery(self) -> list[dict[str, Any]]:
         from wsdiscovery.discovery import ThreadedWSDiscovery as WSDiscovery
@@ -193,7 +196,7 @@ class DiscoveryManager:
         return found
 
     async def _run_rtsp_scan(self) -> list[dict[str, Any]]:
-        subnets = _get_local_ipv4_subnets()
+        subnets = await asyncio.to_thread(_get_local_ipv4_subnets)
         if not subnets:
             return []
 

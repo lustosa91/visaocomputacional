@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import time
-from typing import Optional
+from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import StreamingResponse
@@ -334,6 +334,31 @@ def api_camera_snapshot(
     return Response(content=jpeg, media_type="image/jpeg")
 
 
+def _check_stream_access(
+    engine: Any, raw_token: Optional[str], settings: Any, cam_id: int
+) -> bool:
+    with Session(engine) as sess_check:
+        auth_check = validate_session_token(sess_check, raw_token, settings)
+        if auth_check is None or auth_check[1].trocar_senha:
+            return False
+        allowed = cameras_permitidas(auth_check[1], sess_check)
+        return allowed is None or cam_id in allowed
+
+
+def _open_stream_access(
+    engine: Any, raw_token: Optional[str], settings: Any, camera_id: int
+) -> int:
+    with Session(engine) as session:
+        auth = validate_session_token(session, raw_token, settings)
+        if auth is None:
+            raise HTTPException(status_code=401, detail="Autenticação necessária.")
+        _, user = auth
+        if user.trocar_senha:
+            raise HTTPException(status_code=403, detail="É necessário trocar a senha.")
+        cam = require_camera_access(camera_id, user, session)
+        return cam.id
+
+
 @router.get("/stream/{camera_id}.mjpeg")
 async def stream_camera_mjpeg(
     camera_id: int,
@@ -343,16 +368,7 @@ async def stream_camera_mjpeg(
     settings = request.app.state.settings
     raw_token = request.cookies.get(SESSION_COOKIE_NAME)
 
-    with Session(engine) as session:
-        auth = validate_session_token(session, raw_token, settings)
-        if auth is None:
-            raise HTTPException(status_code=401, detail="Autenticação necessária.")
-        _, user = auth
-        if user.trocar_senha:
-            raise HTTPException(status_code=403, detail="É necessário trocar a senha.")
-        cam = require_camera_access(camera_id, user, session)
-        cam_id = cam.id
-
+    cam_id = await asyncio.to_thread(_open_stream_access, engine, raw_token, settings, camera_id)
     interval = 1.0 / max(1.0, float(settings.live_fps))
 
     async def frame_generator():
@@ -363,13 +379,11 @@ async def stream_camera_mjpeg(
             now = time.monotonic()
             if (now - last_check) >= 5.0:
                 last_check = now
-                with Session(engine) as sess_check:
-                    auth_check = validate_session_token(sess_check, raw_token, settings)
-                    if auth_check is None or auth_check[1].trocar_senha:
-                        break
-                    allowed = cameras_permitidas(auth_check[1], sess_check)
-                    if allowed is not None and cam_id not in allowed:
-                        break
+                still_ok = await asyncio.to_thread(
+                    _check_stream_access, engine, raw_token, settings, cam_id
+                )
+                if not still_ok:
+                    break
             mgr = getattr(request.app.state, "camera_manager", None)
             jpeg = mgr.get_live_jpeg(cam_id) if mgr is not None else None
             if jpeg is not None:
