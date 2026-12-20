@@ -259,3 +259,70 @@ def test_o02_maintenance_no_services_import_and_night_recalc(app_client):
 
     updated = recalculate_night_embeddings(settings, engine, face_engine_factory=FakeFaceEngine)
     assert updated == 0
+
+
+def test_s03_mask_xff_rightmost_proto_and_hide_internal_fields(app_client):
+    from fastapi import Response
+    from sqlmodel import Session
+    from starlette.requests import Request
+
+    from app.config import mask_secret_url
+    from app.models.entities import Camera, Evento, Usuario
+    from app.security.deps import get_client_ip
+    from app.security.sessions import set_session_cookie
+
+    client, settings, engine = app_client
+    settings.trusted_proxies = "127.0.0.1,testclient"
+
+    # 1) Máscara iCSee (_password=) e rtsps://
+    assert "••••" in mask_secret_url("rtsp://192.168.1.50:554/user=admin&_password=Segredo123&channel=1")
+    assert "Segredo123" not in mask_secret_url("rtsp://192.168.1.50:554/user=admin&_password=Segredo123&channel=1")
+    assert "••••" in mask_secret_url("rtsps://admin:Senha123@192.168.1.50:554/onvif1")
+
+    # 2) XFF rightmost ignora IP forjado à esquerda
+    scope = {
+        "type": "http",
+        "method": "GET",
+        "path": "/",
+        "scheme": "http",
+        "headers": [
+            (b"x-forwarded-for", b"1.2.3.4, 192.168.1.88"),
+            (b"x-forwarded-proto", b"https"),
+        ],
+        "client": ("127.0.0.1", 12345),
+        "app": client.app,
+    }
+    req = Request(scope)
+    assert get_client_ip(req) == "192.168.1.88"
+
+    # 3) X-Forwarded-Proto marca Secure no cookie
+    resp = Response()
+    set_session_cookie(resp, "tok", lembrar=False, settings=settings, request=req)
+    assert "Secure" in resp.headers.get("set-cookie", "")
+
+    # 4) Visualizador não vê campos de rede e detalhe de evento não expõe snapshot_path
+    with Session(engine) as sess:
+        cam = Camera(uuid="cam-s03-uuid", nome="Cam S03", driver="yoosee", host="192.168.1.60", usuario="admin", habilitada=True)
+        sess.add(cam)
+        sess.flush()
+        ev = Evento(
+            uuid="evt-s03-uuid",
+            camera_id=cam.id,
+            tipo="desconhecido",
+            modo="dia",
+            snapshot_path="C:\\VisaoData\\events\\segredo.jpg",
+        )
+        sess.add(ev)
+        viewer = sess.exec(select(Usuario).where(Usuario.papel == "visualizador")).first()
+        assert viewer is not None
+        sess.commit()
+        cam_id = cam.id
+        ev_id = ev.id
+
+    client.cookies.clear()
+    client.post("/api/auth/login", json={"email": "vis@casa.local", "senha": "SenhaForte123!"})
+    cams = client.get("/api/cameras").json()
+    cam_v = next(c for c in cams if c["id"] == cam_id)
+    assert "host" not in cam_v and "url_mascarada" not in cam_v
+    ev_detail = client.get(f"/api/eventos/{ev_id}").json()
+    assert "snapshot_path" not in ev_detail

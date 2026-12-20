@@ -141,7 +141,6 @@ def get_event_detail(
         "camera": cam_name,
         "camera_nome": cam_name,
         "modo": ev.modo,
-        "snapshot_path": ev.snapshot_path,
         "snapshot_disponivel": bool(ev.snapshot_path),
         "rosto_id": rosto.id if rosto else None,
         "ocorrido_em": ev.ocorrido_em,

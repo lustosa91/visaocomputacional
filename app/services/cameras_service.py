@@ -76,24 +76,17 @@ def serialize_camera(
     cam: Camera,
     settings: Settings,
     runtime_status: Optional[dict[str, Any]] = None,
+    include_network: bool = True,
 ) -> dict[str, Any]:
     rt = runtime_status or {}
-    return {
+    data: dict[str, Any] = {
         "id": cam.id,
         "uuid": cam.uuid,
         "nome": cam.nome,
         "local": cam.local,
         "driver": cam.driver,
-        "host": cam.host,
-        "porta_rtsp": cam.porta_rtsp,
-        "porta_onvif": cam.porta_onvif,
-        "usuario": cam.usuario,
         "senha_definida": bool(cam.senha_cifrada),
         "canal": cam.canal,
-        "caminho_personalizado": cam.caminho_personalizado,
-        "caminho_principal_override": cam.caminho_principal_override,
-        "caminho_secundario_override": cam.caminho_secundario_override,
-        "onvif_endpoint": cam.onvif_endpoint,
         "transporte": cam.transporte,
         "transporte_detectado": cam.transporte_detectado,
         "stream_analise": cam.stream_analise,
@@ -113,7 +106,6 @@ def serialize_camera(
         "ultimo_teste_em": cam.ultimo_teste_em,
         "ultimo_teste_ok": cam.ultimo_teste_ok,
         "arquivada": cam.arquivada,
-        "url_mascarada": get_masked_url(cam, settings),
         "status": rt.get("status", "desabilitada" if not cam.habilitada else "offline"),
         "modo": rt.get("modo", "dia"),
         "analisando": rt.get("analisando", False),
@@ -121,8 +113,23 @@ def serialize_camera(
         "fps_analise": rt.get("fps_analise", 0.0),
         "resolucao": rt.get("resolucao", cam.resolucao_principal or "—"),
         "ultimo_quadro_em": rt.get("ultimo_quadro_em"),
-        "ip_sugerido": rt.get("ip_sugerido"),
     }
+    if include_network:
+        data.update(
+            {
+                "host": cam.host,
+                "porta_rtsp": cam.porta_rtsp,
+                "porta_onvif": cam.porta_onvif,
+                "usuario": cam.usuario,
+                "caminho_personalizado": cam.caminho_personalizado,
+                "caminho_principal_override": cam.caminho_principal_override,
+                "caminho_secundario_override": cam.caminho_secundario_override,
+                "onvif_endpoint": cam.onvif_endpoint,
+                "url_mascarada": get_masked_url(cam, settings),
+                "ip_sugerido": rt.get("ip_sugerido"),
+            }
+        )
+    return data
 
 
 def list_cameras(

@@ -63,8 +63,14 @@ def api_list_cameras(
     cams = list_cameras(session, include_archived=show_arch, allowed_ids=allowed)
     mgr = getattr(request.app.state, "camera_manager", None)
     settings = request.app.state.settings
+    is_admin = user.papel == "admin"
     return [
-        serialize_camera(c, settings, mgr.get_camera_status(c.id) if mgr else None)
+        serialize_camera(
+            c,
+            settings,
+            mgr.get_camera_status(c.id) if mgr else None,
+            include_network=is_admin,
+        )
         for c in cams
     ]
 
@@ -82,6 +88,7 @@ def api_get_camera(
         cam,
         request.app.state.settings,
         mgr.get_camera_status(cam.id) if mgr else None,
+        include_network=(user.papel == "admin"),
     )
 
 

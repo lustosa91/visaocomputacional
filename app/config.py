@@ -220,10 +220,15 @@ class Settings(BaseSettings):
 
 def mask_secret_url(text: str) -> str:
     """Mascara senhas em URLs RTSP/HTTP e tokens de bot em textos de log."""
-    masked = re.sub(r"(rtsp://[^:/@\s]+:)([^@/\s]+)(@)", r"\1••••\3", text, flags=re.IGNORECASE)
+    masked = re.sub(r"(rtsps?://[^:/@\s]+:)([^@/\s]+)(@)", r"\1••••\3", text, flags=re.IGNORECASE)
     masked = re.sub(r"(https?://[^:/@\s]+:)([^@/\s]+)(@)", r"\1••••\3", masked, flags=re.IGNORECASE)
-    # Câmeras iCSee/XMEye levam a senha no caminho: .../user=admin&password=SENHA&channel=1
-    masked = re.sub(r"(\bpassword=)([^&\s\"']+)", r"\1••••", masked, flags=re.IGNORECASE)
+    # Câmeras iCSee/XMEye levam a senha no caminho: .../user=admin&password=SENHA ou _password=SENHA
+    masked = re.sub(
+        r"((?:^|[?&/_])(?:[a-z0-9_]*?(?:password|passwd|pwd))=)([^&\s\"']+)",
+        r"\1••••",
+        masked,
+        flags=re.IGNORECASE,
+    )
     masked = re.sub(r"(bot\d+:)([A-Za-z0-9_-]{10,})", r"\1***", masked)
     return masked
 

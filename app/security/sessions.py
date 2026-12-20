@@ -154,6 +154,14 @@ def set_session_cookie(
 ) -> None:
     max_age = int(timedelta(days=settings.remember_days).total_seconds()) if lembrar else None
     is_https = request is not None and request.url.scheme == "https"
+    if not is_https and request is not None:
+        direct = request.client.host if request.client else ""
+        trusted = {
+            p.strip() for p in str(getattr(settings, "trusted_proxies", "") or "").split(",") if p.strip()
+        }
+        if direct in trusted:
+            proto = (request.headers.get("X-Forwarded-Proto") or "").split(",")[0].strip().lower()
+            is_https = proto == "https"
     secure = bool(
         settings.cookie_secure
         or is_https
