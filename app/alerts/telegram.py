@@ -10,6 +10,7 @@ import httpx
 
 from app.config import Settings, mask_secret_url
 from app.timeutil import format_br, utc_now
+from app.vision.realce import recorte_realcado_jpeg
 
 logger = logging.getLogger(__name__)
 
@@ -76,21 +77,26 @@ class TelegramNotifier:
                         },
                     )
                 resp.raise_for_status()
-                # Segundo envio, só com o rosto ampliado (o quadro inteiro deixa o rosto pequeno).
+                # Segundo envio, só com o rosto ampliado e realçado (o quadro inteiro deixa o rosto pequeno).
                 # Se falhar não refaz o alerta principal: ele já foi entregue.
                 recorte = Path(payload.get("recorte_path", "") or "")
                 rosto_enviado = False
                 if recorte.is_file():
                     try:
-                        with recorte.open("rb") as fh:
-                            r2 = await client.post(
-                                f"{self._base_url()}/sendPhoto",
-                                data={
-                                    "chat_id": self.settings.telegram_chat_id.strip(),
-                                    "caption": f"Rosto detectado em {cam_nome}",
-                                },
-                                files={"photo": (recorte.name, fh, "image/jpeg")},
-                            )
+                        # Realce (amplia, contraste, nitidez) fora do loop: é CPU.
+                        realcado = await asyncio.to_thread(recorte_realcado_jpeg, recorte)
+                        legenda = f"Rosto detectado em {cam_nome}"
+                        if realcado is not None:
+                            legenda += " (ampliado e realçado)"
+                        foto = realcado if realcado is not None else recorte.read_bytes()
+                        r2 = await client.post(
+                            f"{self._base_url()}/sendPhoto",
+                            data={
+                                "chat_id": self.settings.telegram_chat_id.strip(),
+                                "caption": legenda,
+                            },
+                            files={"photo": (recorte.name, foto, "image/jpeg")},
+                        )
                         r2.raise_for_status()
                         rosto_enviado = True
                     except Exception as exc:
