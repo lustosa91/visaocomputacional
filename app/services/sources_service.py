@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from fastapi import HTTPException
+from sqlalchemy import func
 from sqlmodel import Session, select
 
 from app.config import Settings
@@ -219,13 +220,18 @@ def delete_source(session: Session, fonte_id: int, admin_id: int) -> None:
 def list_sync_history(session: Session, page: int = 1, page_size: int = 20) -> dict:
     page = max(1, page)
     page_size = max(1, min(100, page_size))
-    all_rows = list(
-        session.exec(select(SyncExecucao).order_by(SyncExecucao.iniciado_em.desc())).all()
-    )
-    total = len(all_rows)
+    total = int(session.exec(select(func.count(SyncExecucao.id))).one())
     start = (page - 1) * page_size
+    items = list(
+        session.exec(
+            select(SyncExecucao)
+            .order_by(SyncExecucao.iniciado_em.desc())
+            .offset(start)
+            .limit(page_size)
+        ).all()
+    )
     return {
-        "items": all_rows[start : start + page_size],
+        "items": items,
         "total": total,
         "page": page,
         "page_size": page_size,

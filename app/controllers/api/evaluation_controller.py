@@ -7,6 +7,7 @@ import json
 from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from sqlalchemy import func
 from sqlmodel import Session, select
 
 from app.db.session import get_session
@@ -73,11 +74,11 @@ def api_evaluation_history(
     stmt = select(Avaliacao)
     if modo in ("dia", "noite"):
         stmt = stmt.where(Avaliacao.modo == modo)
-    stmt = stmt.order_by(Avaliacao.criado_em.asc())
-    all_rows = list(session.exec(stmt).all())
-    total = len(all_rows)
+    total = int(session.exec(select(func.count()).select_from(stmt.subquery())).one())
     start = (page - 1) * page_size
-    sliced = all_rows[start : start + page_size]
+    sliced = list(
+        session.exec(stmt.order_by(Avaliacao.criado_em.asc()).offset(start).limit(page_size)).all()
+    )
     return {
         "items": [
             {

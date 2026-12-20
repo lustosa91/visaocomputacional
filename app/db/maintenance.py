@@ -81,10 +81,17 @@ def run_daily_retention(
             select(Evento).where(Evento.ocorrido_em < cutoff)
         ).all()
 
+        rostos_by_evento: dict[int, list[Rosto]] = {}
+        old_event_ids = [evt.id for evt in old_events if evt.id is not None]
+        if old_event_ids:
+            for r in session.exec(
+                select(Rosto).where(Rosto.evento_id.in_(old_event_ids))
+            ).all():
+                if r.evento_id is not None:
+                    rostos_by_evento.setdefault(r.evento_id, []).append(r)
+
         for evt in old_events:
-            rostos = session.exec(
-                select(Rosto).where(Rosto.evento_id == evt.id)
-            ).all()
+            rostos = rostos_by_evento.get(evt.id, []) if evt.id is not None else []
             has_labeled = any(r.status == "rotulado" for r in rostos)
 
             if has_labeled:

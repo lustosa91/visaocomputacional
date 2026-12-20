@@ -35,57 +35,98 @@ def list_faces(
     page = max(1, page)
     page_size = max(1, min(200, page_size))
 
-    stmt = select(Rosto)
+    light_stmt = select(Rosto.id, Rosto.cluster_id, Rosto.quality_score)
     if status:
-        stmt = stmt.where(Rosto.status == status)
+        light_stmt = light_stmt.where(Rosto.status == status)
     else:
-        stmt = stmt.where(Rosto.status.in_(["pendente", "baixa_qualidade"]))
+        light_stmt = light_stmt.where(Rosto.status.in_(["pendente", "baixa_qualidade"]))
 
     if origem:
-        stmt = stmt.where(Rosto.origem == origem)
+        light_stmt = light_stmt.where(Rosto.origem == origem)
     if modo:
-        stmt = stmt.where(Rosto.modo == modo)
+        light_stmt = light_stmt.where(Rosto.modo == modo)
     if cluster_id is not None:
-        stmt = stmt.where(Rosto.cluster_id == cluster_id)
+        light_stmt = light_stmt.where(Rosto.cluster_id == cluster_id)
     if com_sugestao is True:
-        stmt = stmt.where(Rosto.pessoa_sugerida_id.is_not(None))
+        light_stmt = light_stmt.where(Rosto.pessoa_sugerida_id.is_not(None))
     elif com_sugestao is False:
-        stmt = stmt.where(Rosto.pessoa_sugerida_id.is_(None))
+        light_stmt = light_stmt.where(Rosto.pessoa_sugerida_id.is_(None))
     if fonte_id is not None:
-        stmt = stmt.join(Foto, Rosto.foto_id == Foto.id).where(Foto.fonte_id == fonte_id)
+        light_stmt = light_stmt.join(Foto, Rosto.foto_id == Foto.id).where(Foto.fonte_id == fonte_id)
 
-    all_matching = list(session.exec(stmt).all())
+    all_meta = list(session.exec(light_stmt).all())
 
     # Ordenar grupos por tamanho decrescente, "Sem grupo" por último (§7)
     cluster_sizes: dict[int | None, int] = {}
-    for r in all_matching:
-        cluster_sizes[r.cluster_id] = cluster_sizes.get(r.cluster_id, 0) + 1
+    for _rid, cid, _q in all_meta:
+        cluster_sizes[cid] = cluster_sizes.get(cid, 0) + 1
 
-    all_matching.sort(
-        key=lambda r: (
-            r.cluster_id is None,
-            -cluster_sizes.get(r.cluster_id, 0),
-            r.cluster_id if r.cluster_id is not None else 999999,
-            -r.quality_score,
-            r.id or 0,
+    all_meta.sort(
+        key=lambda row: (
+            row[1] is None,
+            -cluster_sizes.get(row[1], 0),
+            row[1] if row[1] is not None else 999999,
+            -row[2],
+            row[0] or 0,
         )
     )
 
-    total = len(all_matching)
+    total = len(all_meta)
     start = (page - 1) * page_size
-    sliced = all_matching[start : start + page_size]
+    sliced_ids = [row[0] for row in all_meta[start : start + page_size]]
 
-    people_map = {p.id: p.nome for p in session.exec(select(Pessoa)).all()}
-    fonte_names_by_foto: dict[int, str] = {}
-    if sliced:
-        foto_ids = [r.foto_id for r in sliced if r.foto_id is not None]
-        if foto_ids:
-            rows = session.exec(
-                select(Foto.id, FonteFotos.nome)
-                .join(FonteFotos, Foto.fonte_id == FonteFotos.id)
-                .where(Foto.id.in_(foto_ids))
+    if not sliced_ids:
+        return {"items": [], "total": total, "page": page, "page_size": page_size}
+
+    rows_by_id: dict[int, Any] = {}
+    face_rows = session.exec(
+        select(
+            Rosto.id,
+            Rosto.uuid,
+            Rosto.origem,
+            Rosto.foto_id,
+            Rosto.evento_id,
+            Rosto.modo,
+            Rosto.det_score,
+            Rosto.quality_score,
+            Rosto.cluster_id,
+            Rosto.pessoa_id,
+            Rosto.pessoa_sugerida_id,
+            Rosto.score_sugestao,
+            Rosto.origem_sugestao,
+            Rosto.status,
+            Rosto.criado_em,
+        ).where(Rosto.id.in_(sliced_ids))
+    ).all()
+    for row in face_rows:
+        rows_by_id[row[0]] = row
+
+    sliced = [rows_by_id[rid] for rid in sliced_ids if rid in rows_by_id]
+
+    person_ids = {
+        pid
+        for r in sliced
+        for pid in (r.pessoa_id, r.pessoa_sugerida_id)
+        if pid is not None
+    }
+    people_map: dict[int, str] = {}
+    if person_ids:
+        people_map = {
+            pid: nome
+            for pid, nome in session.exec(
+                select(Pessoa.id, Pessoa.nome).where(Pessoa.id.in_(person_ids))
             ).all()
-            fonte_names_by_foto = {fid: fname for fid, fname in rows}
+        }
+
+    fonte_names_by_foto: dict[int, str] = {}
+    foto_ids = [r.foto_id for r in sliced if r.foto_id is not None]
+    if foto_ids:
+        rows = session.exec(
+            select(Foto.id, FonteFotos.nome)
+            .join(FonteFotos, Foto.fonte_id == FonteFotos.id)
+            .where(Foto.id.in_(foto_ids))
+        ).all()
+        fonte_names_by_foto = {fid: fname for fid, fname in rows}
 
     items = []
     for r in sliced:

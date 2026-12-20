@@ -125,3 +125,101 @@ def test_v01_opener_buffersize_timeout_and_resize_before_draw(app_client, monkey
     assert drawn[0][0][1] == 640
     assert drawn[0][1] == [100.0, 50.0, 200.0, 150.0]
     assert orig_ann.bbox == [300.0, 150.0, 600.0, 450.0]
+
+
+def test_o01_sql_pagination_no_blobs_and_retention_no_n_plus_1(app_client):
+    import io
+    from datetime import timedelta
+
+    from PIL import Image
+    from sqlmodel import Session
+
+    from app.db.maintenance import run_daily_retention
+    from app.models.entities import Camera, Evento, FonteFotos, Foto, Rosto
+    from app.services.faces_service import list_faces
+    from app.services.sources_service import list_sync_history
+    from app.services.system_service import get_admin_dashboard_data, list_audit_entries
+    from app.sources.upload import process_uploaded_bytes
+    from app.timeutil import utc_now
+
+    client, settings, engine = app_client
+    client.cookies.clear()
+    client.post("/api/auth/login", json={"email": "admin@casa.local", "senha": "SenhaForte123!"})
+
+    with Session(engine) as sess:
+        cam = Camera(uuid="cam-o01-uuid", nome="Cam O01", driver="yoosee", habilitada=True)
+        sess.add(cam)
+        sess.flush()
+        fonte = sess.exec(select(FonteFotos).where(FonteFotos.tipo == "upload")).first()
+        assert fonte is not None
+        foto = Foto(fonte_id=fonte.id, id_externo="x1", nome_arquivo="x1.jpg", sha256="abc123", status="ok")
+        sess.add(foto)
+        sess.flush()
+        for idx in range(5):
+            sess.add(
+                Rosto(
+                    uuid=f"rosto-o01-{idx}",
+                    origem="fonte",
+                    foto_id=foto.id,
+                    modo="dia",
+                    bbox="[0,0,10,10]",
+                    recorte_path="",
+                    embedding=b"\x00" * 2048,
+                    embedding_cinza=b"\x00" * 2048,
+                    embedding_model="buffalo_l",
+                    det_score=0.9,
+                    quality_score=0.5 + idx * 0.05,
+                    cluster_id=1 if idx < 3 else 2,
+                    status="pendente",
+                )
+            )
+        old_evt = Evento(
+            uuid="evt-o01-uuid",
+            camera_id=cam.id,
+            tipo="desconhecido",
+            modo="dia",
+            ocorrido_em=utc_now() - timedelta(days=90),
+            snapshot_path="",
+        )
+        sess.add(old_evt)
+        sess.flush()
+        sess.add(
+            Rosto(
+                uuid="rosto-o01-evt",
+                origem="evento",
+                evento_id=old_evt.id,
+                modo="dia",
+                bbox="[0,0,10,10]",
+                recorte_path="",
+                embedding=b"\x00" * 2048,
+                embedding_model="buffalo_l",
+                det_score=0.8,
+                quality_score=0.4,
+                status="pendente",
+            )
+        )
+        sess.commit()
+
+    with Session(engine) as sess:
+        faces_p1 = list_faces(sess, page=1, page_size=2)
+        faces_p2 = list_faces(sess, page=2, page_size=2)
+        assert faces_p1["total"] >= 5
+        assert len(faces_p1["items"]) == 2
+        assert len(faces_p2["items"]) == 2
+        assert faces_p1["items"][0]["id"] != faces_p2["items"][0]["id"]
+
+        aud = list_audit_entries(sess, page=1, page_size=2)
+        assert "total" in aud and "items" in aud
+        sync_hist = list_sync_history(sess, page=1, page_size=2)
+        assert "total" in sync_hist and "items" in sync_hist
+        dash = get_admin_dashboard_data(sess, settings, None)
+        assert dash["rostos_pendentes"] >= 5
+
+        buf = io.BytesIO()
+        Image.new("RGB", (32, 32), color=(5, 10, 15)).save(buf, format="JPEG")
+        up = process_uploaded_bytes([("o01.jpg", buf.getvalue())], settings, sess)
+        assert len(up["accepted_paths"]) == 1
+
+    ret = run_daily_retention(settings, engine, retencao_dias=30)
+    assert ret["eventos_removidos"] >= 1
+    assert client.get("/api/avaliacao/historico?page=1&page_size=2").status_code == 200

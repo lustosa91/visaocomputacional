@@ -54,15 +54,7 @@ def process_uploaded_bytes(
     duplicates: list[str] = []
     rejected: list[dict[str, str]] = []
     pending: list[tuple[str, Path, bytes]] = []
-
-    existing_hashes = set(
-        session.exec(
-            select(Foto.sha256).where(
-                Foto.sha256.is_not(None),
-                Foto.status != "removida",
-            )
-        ).all()
-    )
+    candidates: list[tuple[str, str, bytes, str]] = []
     batch_hashes: set[str] = set()
 
     yyyy, mm, _ = local_date_parts(utc_now(), settings.timezone)
@@ -99,11 +91,27 @@ def process_uploaded_bytes(
             continue
 
         digest = hashlib.sha256(raw_bytes).hexdigest()
-        if digest in existing_hashes or digest in batch_hashes:
+        if digest in batch_hashes:
             duplicates.append(orig_name)
             continue
-
         batch_hashes.add(digest)
+        candidates.append((orig_name, ext, raw_bytes, digest))
+
+    existing_hashes: set[str] = set()
+    if batch_hashes:
+        existing_hashes = set(
+            session.exec(
+                select(Foto.sha256).where(
+                    Foto.sha256.in_(batch_hashes),
+                    Foto.status != "removida",
+                )
+            ).all()
+        )
+
+    for orig_name, ext, raw_bytes, digest in candidates:
+        if digest in existing_hashes:
+            duplicates.append(orig_name)
+            continue
         target_path = dest_dir / f"{uuid.uuid4()}{ext}"
         pending.append((orig_name, target_path, raw_bytes))
 

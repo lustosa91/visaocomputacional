@@ -13,6 +13,7 @@ import insightface
 import onnxruntime as ort
 import psutil
 from fastapi import HTTPException
+from sqlalchemy import func
 from sqlmodel import Session, select
 
 from app.__version__ import __version__
@@ -128,24 +129,44 @@ def get_admin_dashboard_data(
     today_start_local = now_local.replace(hour=0, minute=0, second=0, microsecond=0)
     today_start_utc = today_start_local.astimezone(__import__("datetime").timezone.utc)
 
-    today_events = session.exec(
-        select(Evento).where(Evento.ocorrido_em >= today_start_utc)
-    ).all()
-    unk_alerted = sum(1 for e in today_events if e.tipo == "desconhecido" and e.alerta_enviado)
-    unk_cooldown = sum(1 for e in today_events if e.tipo == "desconhecido" and not e.alerta_enviado)
-    rec_today = sum(1 for e in today_events if e.tipo == "reconhecido")
-
-    unreviewed_unk = len(
+    unk_alerted = int(
         session.exec(
-            select(Evento.id).where(
+            select(func.count(Evento.id)).where(
+                Evento.ocorrido_em >= today_start_utc,
+                Evento.tipo == "desconhecido",
+                Evento.alerta_enviado.is_(True),
+            )
+        ).one()
+    )
+    unk_cooldown = int(
+        session.exec(
+            select(func.count(Evento.id)).where(
+                Evento.ocorrido_em >= today_start_utc,
+                Evento.tipo == "desconhecido",
+                Evento.alerta_enviado.is_(False),
+            )
+        ).one()
+    )
+    rec_today = int(
+        session.exec(
+            select(func.count(Evento.id)).where(
+                Evento.ocorrido_em >= today_start_utc,
+                Evento.tipo == "reconhecido",
+            )
+        ).one()
+    )
+
+    unreviewed_unk = int(
+        session.exec(
+            select(func.count(Evento.id)).where(
                 Evento.tipo == "desconhecido", Evento.revisado.is_(False)
             )
-        ).all()
+        ).one()
     )
-    pending_faces = len(
+    pending_faces = int(
         session.exec(
-            select(Rosto.id).where(Rosto.status.in_(["pendente", "baixa_qualidade"]))
-        ).all()
+            select(func.count(Rosto.id)).where(Rosto.status.in_(["pendente", "baixa_qualidade"]))
+        ).one()
     )
 
     eval_day = session.exec(
@@ -274,13 +295,21 @@ def list_audit_entries(
     if ate is not None:
         stmt = stmt.where(Auditoria.criado_em <= ensure_utc(ate))
 
-    stmt = stmt.order_by(Auditoria.criado_em.desc())
-    all_rows = list(session.exec(stmt).all())
-    total = len(all_rows)
+    total = int(session.exec(select(func.count()).select_from(stmt.subquery())).one())
     start = (page - 1) * page_size
-    sliced = all_rows[start : start + page_size]
+    sliced = list(
+        session.exec(stmt.order_by(Auditoria.criado_em.desc()).offset(start).limit(page_size)).all()
+    )
 
-    users_map = {u.id: u.nome for u in session.exec(select(Usuario)).all()}
+    user_ids = {r.usuario_id for r in sliced if r.usuario_id is not None}
+    users_map: dict[int, str] = {}
+    if user_ids:
+        users_map = {
+            uid: nome
+            for uid, nome in session.exec(
+                select(Usuario.id, Usuario.nome).where(Usuario.id.in_(user_ids))
+            ).all()
+        }
     return {
         "items": [
             {
