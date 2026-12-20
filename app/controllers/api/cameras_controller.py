@@ -397,10 +397,13 @@ async def api_start_discovery(
         ) from exc
 
     acao = "descobrir_cameras" if tipo == "onvif" else "varredura_rtsp"
-    log_audit(session, acao=acao, usuario_id=admin.id, detalhe={"tarefa_id": task_id})
-    session.commit()
-
-    asyncio.create_task(disc.run_task(task_id, tipo))
+    try:
+        log_audit(session, acao=acao, usuario_id=admin.id, detalhe={"tarefa_id": task_id})
+        session.commit()
+        asyncio.create_task(disc.run_task(task_id, tipo))
+    except Exception:
+        disc.cancel_discovery(task_id)
+        raise
     return {"tarefa_id": task_id}
 
 

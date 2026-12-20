@@ -115,6 +115,15 @@ class DiscoveryManager:
         }
         return task_id
 
+    def cancel_discovery(self, task_id: str) -> None:
+        """Libera o lock caso ocorra erro antes de iniciar a tarefa em background."""
+        if task_id in self._tasks:
+            self._tasks[task_id]["status"] = "erro"
+            self._tasks[task_id]["erro"] = "Cancelada antes de iniciar."
+        self._active_task_id = None
+        if self._lock.locked():
+            self._lock.release()
+
     async def run_task(self, task_id: str, tipo: str) -> None:
         try:
             if tipo == "onvif":

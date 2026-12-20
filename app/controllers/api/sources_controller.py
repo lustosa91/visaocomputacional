@@ -191,30 +191,34 @@ async def api_upload_photos(
             },
         )
 
-    hints: dict[str, int] = {}
-    if pessoa_id is not None:
-        base_dir = settings.uploads_dir.resolve()
-        for p in accepted_paths:
-            rel_posix = p.resolve().relative_to(base_dir).as_posix()
-            hints[rel_posix] = pessoa_id
+    try:
+        hints: dict[str, int] = {}
+        if pessoa_id is not None:
+            base_dir = settings.uploads_dir.resolve()
+            for p in accepted_paths:
+                rel_posix = p.resolve().relative_to(base_dir).as_posix()
+                hints[rel_posix] = pessoa_id
 
-    log_audit(
-        session,
-        acao="enviar_fotos",
-        usuario_id=admin.id,
-        detalhe={"aceitos": len(accepted_paths), "duplicados": len(res["duplicates"])},
-    )
-    session.commit()
-
-    asyncio.create_task(
-        asyncio.to_thread(
-            sync_svc.run_sync,
-            upload_fonte.id,
-            "envio",
-            hints,
-            exec_row.id,
+        log_audit(
+            session,
+            acao="enviar_fotos",
+            usuario_id=admin.id,
+            detalhe={"aceitos": len(accepted_paths), "duplicados": len(res["duplicates"])},
         )
-    )
+        session.commit()
+
+        asyncio.create_task(
+            asyncio.to_thread(
+                sync_svc.run_sync,
+                upload_fonte.id,
+                "envio",
+                hints,
+                exec_row.id,
+            )
+        )
+    except Exception:
+        sync_svc.cancel_execution(exec_row.id)
+        raise
 
     return {
         "execucao_id": exec_row.id,

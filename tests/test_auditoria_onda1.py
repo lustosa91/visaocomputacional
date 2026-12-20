@@ -182,3 +182,33 @@ def test_b01_locked_user_shows_blocked_and_unlock_button_in_admin(app_client):
     users_after = client.get("/api/usuarios").json()
     vis_after = next(u for u in users_after if u["email"] == "vis@casa.local")
     assert vis_after["bloqueado"] is False
+
+
+def test_b03_locks_released_if_audit_commit_fails(app_client):
+    client, _, _ = app_client
+    client.cookies.clear()
+    csrf = client.post("/api/auth/login", json={"email": "admin@casa.local", "senha": "SenhaForte123!"}).json()["csrf_token"]
+
+    with patch("app.controllers.api.cameras_controller.log_audit", side_effect=RuntimeError("db fail")):
+        with pytest.raises(RuntimeError):
+            client.post("/api/cameras/descobrir", json={"tipo": "onvif"}, headers={"X-CSRF-Token": csrf})
+
+    assert client.app.state.discovery_manager._lock.locked() is False
+
+    import io
+
+    from PIL import Image
+
+    buf = io.BytesIO()
+    Image.new("RGB", (60, 60), color=(10, 20, 30)).save(buf, format="JPEG")
+    jpg_bytes = buf.getvalue()
+
+    with patch("app.controllers.api.sources_controller.log_audit", side_effect=RuntimeError("db fail")):
+        with pytest.raises(RuntimeError):
+            client.post(
+                "/api/fontes/upload/fotos",
+                files={"arquivos": ("up.jpg", jpg_bytes, "image/jpeg")},
+                headers={"X-CSRF-Token": csrf},
+            )
+
+    assert client.app.state.sync_service._lock.locked() is False
