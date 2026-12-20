@@ -2,16 +2,18 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import sqlite3
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from sqlalchemy.engine import Engine
 from sqlmodel import Session, select
 
 from app.config import Settings
-from app.models.entities import Evento, Foto, Rosto, Sessao
+from app.models.entities import Configuracao, Evento, Foto, Rosto, Sessao
+from app.services.config_service import get_effective_config
 from app.timeutil import to_local, utc_now
 
 logger = logging.getLogger(__name__)
@@ -72,6 +74,7 @@ def run_daily_retention(
     preserved = 0
     deleted_events = 0
     deleted_cache = 0
+    purged_faces = 0
 
     with Session(engine) as session:
         old_events = session.exec(
@@ -115,6 +118,16 @@ def run_daily_retention(
                 session.add(photo)
                 deleted_cache += 1
 
+        # Purga rostos marcados como 'removido' para não reter embeddings biométricos órfãos
+        removed_faces = session.exec(
+            select(Rosto).where(Rosto.status == "removido")
+        ).all()
+        for rf in removed_faces:
+            if rf.recorte_path:
+                files_to_delete.append(rf.recorte_path)
+            session.delete(rf)
+            purged_faces += 1
+
         # Limpeza de sessões expiradas ou revogadas há mais de 30 dias (§2.3)
         session_cutoff = utc_now() - timedelta(days=30)
         old_sessions = session.exec(
@@ -133,13 +146,72 @@ def run_daily_retention(
         _unlink_if_exists(path_str)
 
     logger.info(
-        "Retenção concluída: eventos_removidos=%d, preservados=%d, cache_drive_limpo=%d",
+        "Retenção concluída: eventos_removidos=%d, preservados=%d, cache_drive_limpo=%d, rostos_purgados=%d",
         deleted_events,
         preserved,
         deleted_cache,
+        purged_faces,
     )
     return {
         "eventos_removidos": deleted_events,
         "eventos_preservados": preserved,
         "cache_limpo": deleted_cache,
+        "rostos_purgados": purged_faces,
     }
+
+
+def _get_or_set_date_flag(session: Session, key: str, value: str | None = None) -> str | None:
+    row = session.get(Configuracao, key)
+    if value is None:
+        if row is None:
+            return None
+        try:
+            return str(json.loads(row.valor))
+        except Exception:
+            return row.valor
+    now = utc_now()
+    serialized = json.dumps(value)
+    if row is None:
+        row = Configuracao(chave=key, valor=serialized, atualizado_em=now)
+    else:
+        row.valor = serialized
+        row.atualizado_em = now
+    session.add(row)
+    return value
+
+
+def run_maintenance_if_due(
+    settings: Settings,
+    engine: Engine,
+    now_utc: datetime | None = None,
+) -> dict[str, bool]:
+    """Executa backup e retenção diários a partir das 03:00 locais (com catch-up se hibernou)."""
+    local_now = to_local(now_utc or utc_now(), settings.timezone)
+    if local_now.hour < 3:
+        return {"backup": False, "retencao": False}
+
+    date_str = local_now.strftime("%Y-%m-%d")
+    with Session(engine) as session:
+        last_bkp = _get_or_set_date_flag(session, "ultima_data_backup")
+        last_ret = _get_or_set_date_flag(session, "ultima_data_retencao")
+        cfg = get_effective_config(session, settings)
+        retencao_dias = int(cfg["retencao_dias"])
+
+    did_bkp = False
+    did_ret = False
+
+    if last_bkp != date_str:
+        run_daily_backup(settings)
+        with Session(engine) as session:
+            _get_or_set_date_flag(session, "ultima_data_backup", date_str)
+            session.commit()
+        did_bkp = True
+
+    if last_ret != date_str:
+        run_daily_retention(settings, engine, retencao_dias)
+        with Session(engine) as session:
+            _get_or_set_date_flag(session, "ultima_data_retencao", date_str)
+            session.commit()
+        did_ret = True
+
+    return {"backup": did_bkp, "retencao": did_ret}

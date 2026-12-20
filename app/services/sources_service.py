@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from fastapi import HTTPException
 from sqlmodel import Session, select
 
@@ -155,7 +157,11 @@ def delete_source(session: Session, fonte_id: int, admin_id: int) -> None:
 
     photos = session.exec(select(Foto).where(Foto.fonte_id == fonte.id)).all()
     photo_ids = [p.id for p in photos]
+    files_to_unlink: list[Path] = []
     for p in photos:
+        if p.caminho_cache:
+            files_to_unlink.append(Path(p.caminho_cache))
+            p.caminho_cache = None
         p.status = "removida"
         session.add(p)
 
@@ -164,6 +170,8 @@ def delete_source(session: Session, fonte_id: int, admin_id: int) -> None:
             select(Rosto).where(Rosto.foto_id.in_(photo_ids), Rosto.status != "removido")
         ).all()
         for f in faces:
+            if f.recorte_path:
+                files_to_unlink.append(Path(f.recorte_path))
             f.status = "removido"
             f.pessoa_id = None
             f.cluster_id = None
@@ -179,6 +187,12 @@ def delete_source(session: Session, fonte_id: int, admin_id: int) -> None:
         detalhe={"fonte_id": fonte.id, "nome": fonte.nome},
     )
     session.commit()
+
+    for path in files_to_unlink:
+        try:
+            path.unlink(missing_ok=True)
+        except OSError:
+            pass
 
 
 def list_sync_history(session: Session, page: int = 1, page_size: int = 20) -> dict:

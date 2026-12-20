@@ -237,7 +237,7 @@ class PhotoSyncService:
                         if face_engine is None:
                             face_engine = self._face_engine_factory(self.settings)
 
-                        new_faces_count, had_err, migrated_old_id = self._sync_single_item(
+                        new_faces_count, had_err, migrated_old_id, item_labeled_removed = self._sync_single_item(
                             session=session,
                             fonte=fonte,
                             existing=existing,
@@ -251,6 +251,8 @@ class PhotoSyncService:
                             files_to_unlink=files_to_unlink,
                             exec_db=exec_db,
                         )
+                        if item_labeled_removed:
+                            labeled_removed = True
                         if migrated_old_id is not None:
                             missing_by_id.pop(migrated_old_id, None)
                         if existing is None and migrated_old_id is None and not had_err:
@@ -411,8 +413,9 @@ class PhotoSyncService:
         missing_by_sha: dict[str, list[Foto]],
         files_to_unlink: list[str],
         exec_db: SyncExecucao,
-    ) -> tuple[int, bool, Optional[int]]:
+    ) -> tuple[int, bool, Optional[int], bool]:
         """Executa download/sha/inferência fora da escrita e aplica no banco atomicamente."""
+        item_labeled_removed = False
         # 1. I/O e inferência ANTES de alterar registros existentes no banco
         try:
             local_path = adapter.materialize_file(item)
@@ -440,7 +443,7 @@ class PhotoSyncService:
                     existing.status = "erro"
                 existing.sincronizada_em = utc_now()
                 session.add(existing)
-            return 0, True, None
+            return 0, True, None, False
 
         # 2. Foto movida/renomeada dentro da fonte (mesmo sha256 de foto sumida) → migra em lugar
         if existing is None and digest in missing_by_sha and missing_by_sha[digest]:
@@ -456,7 +459,7 @@ class PhotoSyncService:
             old_photo.erro = None
             old_photo.sincronizada_em = utc_now()
             session.add(old_photo)
-            return 0, False, old_photo.id
+            return 0, False, old_photo.id, False
 
         # 3. Duplicada de outra foto ativa (excluindo as que sumiram desta fonte)
         dup_stmt = select(Foto).where(
@@ -488,7 +491,7 @@ class PhotoSyncService:
             photo.erro = None
             photo.sincronizada_em = utc_now()
             session.add(photo)
-            return 0, False, None
+            return 0, False, None, False
 
         # 4. Leitura e detecção de rostos antes de tocar nos rostos antigos
         try:
@@ -521,7 +524,7 @@ class PhotoSyncService:
                 existing.erro = str(exc)
                 existing.sincronizada_em = utc_now()
                 session.add(existing)
-            return 0, True, None
+            return 0, True, None, False
 
         # 5. Tudo pronto: criar/atualizar Foto e só agora marcar rostos antigos como removidos
         if existing is None:
@@ -550,6 +553,8 @@ class PhotoSyncService:
                 )
             ).all()
             for rf in old_faces:
+                if rf.status == "rotulado":
+                    item_labeled_removed = True
                 if rf.recorte_path:
                     files_to_unlink.append(rf.recorte_path)
                 rf.status = "removido"
@@ -573,7 +578,7 @@ class PhotoSyncService:
             session.add(photo)
 
         if not detected:
-            return 0, False, None
+            return 0, False, None, item_labeled_removed
 
         valid_faces = [f for f in detected if f.is_valid]
         suggested_pid: Optional[int] = None
@@ -627,7 +632,7 @@ class PhotoSyncService:
             session.add(rosto)
             created_count += 1
 
-        return created_count, False, None
+        return created_count, False, None, item_labeled_removed
 
 
 def recalculate_night_embeddings(

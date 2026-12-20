@@ -6,7 +6,6 @@ import asyncio
 import logging
 import os
 from contextlib import asynccontextmanager
-from datetime import datetime
 from typing import Optional
 
 from fastapi import FastAPI, Request
@@ -36,7 +35,7 @@ from app.controllers.api import (
 )
 from app.controllers.pages_controller import router as pages_router
 from app.controllers.ui import ui_controller
-from app.db.maintenance import run_daily_backup, run_daily_retention
+from app.db.maintenance import run_maintenance_if_due
 from app.db.session import get_engine, run_migrations
 from app.evaluation.evaluator import EvaluationService
 from app.logging_config import setup_logging
@@ -44,7 +43,6 @@ from app.models.entities import Camera, FonteFotos
 from app.services.cameras_service import bootstrap_camera_if_empty
 from app.services.config_service import get_effective_config
 from app.sources.sync import PhotoSyncService, SyncInProgressError
-from app.timeutil import to_local, utc_now
 from app.views import STATIC_DIR
 
 logger = logging.getLogger(__name__)
@@ -97,39 +95,28 @@ async def _run_scheduled_sync_by_type(app: FastAPI, tipo: str) -> None:
 
 
 async def _daily_maintenance_loop(app: FastAPI, stop_event: asyncio.Event) -> None:
-    last_backup_date: Optional[str] = None
-    last_retention_date: Optional[str] = None
+    # Breve espera inicial para executar catch-up se o servidor subiu após as 03:00
+    try:
+        await asyncio.wait_for(stop_event.wait(), timeout=5.0)
+        return
+    except asyncio.TimeoutError:
+        pass
 
     while not stop_event.is_set():
+        try:
+            await asyncio.to_thread(
+                run_maintenance_if_due,
+                app.state.settings,
+                app.state.engine,
+            )
+        except Exception as exc:
+            logger.exception("Erro na manutenção diária: %s", exc)
+
         try:
             await asyncio.wait_for(stop_event.wait(), timeout=60.0)
             break
         except asyncio.TimeoutError:
             pass
-
-        local_now: datetime = to_local(utc_now(), app.state.settings.timezone)
-        date_str = local_now.strftime("%Y-%m-%d")
-
-        if local_now.hour == 3 and local_now.minute < 30 and last_backup_date != date_str:
-            last_backup_date = date_str
-            try:
-                await asyncio.to_thread(run_daily_backup, app.state.settings)
-            except Exception as exc:
-                logger.exception("Erro no backup diário: %s", exc)
-
-        if local_now.hour == 3 and local_now.minute >= 30 and last_retention_date != date_str:
-            last_retention_date = date_str
-            try:
-                with Session(app.state.engine) as session:
-                    cfg = get_effective_config(session, app.state.settings)
-                await asyncio.to_thread(
-                    run_daily_retention,
-                    app.state.settings,
-                    app.state.engine,
-                    int(cfg["retencao_dias"]),
-                )
-            except Exception as exc:
-                logger.exception("Erro na retenção diária: %s", exc)
 
 
 def create_app(custom_settings: Optional[Settings] = None) -> FastAPI:

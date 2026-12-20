@@ -212,9 +212,18 @@ def delete_person(session: Session, settings: Settings, pessoa_id: int, admin_id
             session.add(foto)
             fotos_removidas += 1
 
-    eventos = session.exec(select(Evento).where(Evento.pessoa_id == pessoa_id)).all()
+    eventos = session.exec(
+        select(Evento).where(
+            (Evento.pessoa_id == pessoa_id) | (Evento.pessoa_prevista_id == pessoa_id)
+        )
+    ).all()
+    arquivos_snapshots: list[Path] = []
     for ev in eventos:
         ev.pessoa_id = None
+        ev.pessoa_prevista_id = None
+        if ev.snapshot_path:
+            arquivos_snapshots.append(Path(ev.snapshot_path))
+            ev.snapshot_path = ""
         session.add(ev)
 
     session.delete(person)
@@ -233,7 +242,7 @@ def delete_person(session: Session, settings: Settings, pessoa_id: int, admin_id
     session.commit()
 
     # Arquivos só depois do commit: se o banco falhar, nada some do disco.
-    for caminho in recortes + arquivos_fotos:
+    for caminho in recortes + arquivos_fotos + arquivos_snapshots:
         _apagar_arquivo(caminho)
 
     return {
