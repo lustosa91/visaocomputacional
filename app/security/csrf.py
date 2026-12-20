@@ -16,14 +16,25 @@ def generate_login_csrf() -> str:
     return secrets.token_urlsafe(32)
 
 
-def set_login_csrf_cookie(response: Response, token: str, settings: Settings) -> None:
+def set_login_csrf_cookie(
+    response: Response,
+    token: str,
+    settings: Settings,
+    request: Request | None = None,
+) -> None:
+    is_https = request is not None and request.url.scheme == "https"
+    secure = bool(
+        settings.cookie_secure
+        or is_https
+        or (request is None and settings.effective_cookie_secure)
+    )
     response.set_cookie(
         key=LOGIN_CSRF_COOKIE,
         value=token,
         httponly=True,
         samesite="strict",
         path="/",
-        secure=settings.cookie_secure,
+        secure=secure,
         max_age=600,
     )
 

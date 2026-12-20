@@ -10,10 +10,15 @@ from fastapi.responses import FileResponse
 from sqlmodel import Session
 
 from app.db.session import get_session
-from app.models.entities import Rosto, Usuario
+from app.models.entities import Evento, Rosto, Usuario
 from app.models.schemas import FaceBatchRequest, FaceLabelRequest
 from app.security.csrf import verify_csrf
-from app.security.deps import require_admin, require_user, safe_resolve_under_data_dir
+from app.security.deps import (
+    cameras_permitidas,
+    require_admin,
+    require_user,
+    safe_resolve_under_data_dir,
+)
 from app.services.faces_service import (
     accept_face_suggestions,
     ignore_faces,
@@ -56,12 +61,19 @@ def api_list_faces(
 def api_face_crop(
     rosto_id: int,
     request: Request,
-    _: Usuario = Depends(require_user),
+    user: Usuario = Depends(require_user),
     session: Session = Depends(get_session),
 ) -> FileResponse:
     rosto = session.get(Rosto, rosto_id)
     if rosto is None:
         raise HTTPException(status_code=404, detail="Rosto não encontrado.")
+    if user.papel != "admin":
+        if rosto.origem != "evento" or rosto.evento_id is None:
+            raise HTTPException(status_code=403, detail="Acesso restrito a administradores.")
+        ev = session.get(Evento, rosto.evento_id)
+        allowed = cameras_permitidas(user, session)
+        if ev is None or (allowed is not None and ev.camera_id not in allowed):
+            raise HTTPException(status_code=404, detail="Rosto não encontrado.")
     path = safe_resolve_under_data_dir(rosto.recorte_path, request.app.state.settings.data_dir)
     return FileResponse(path, media_type="image/jpeg")
 

@@ -85,7 +85,10 @@ async function submitEventReview(isPerson) {
         fb.innerHTML = '<div class="alert alert-success py-1 small mb-0">Revisão salva! Recarregando...</div>';
         setTimeout(() => location.reload(), 600);
     } catch (err) {
-        fb.innerHTML = `<div class="alert alert-danger py-1 small mb-0">${err.message}</div>`;
+        const div = document.createElement("div");
+        div.className = "alert alert-danger py-1 small mb-0";
+        div.textContent = err.message;
+        fb.replaceChildren(div);
     }
 }
 </script>

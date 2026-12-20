@@ -25,6 +25,22 @@
 
 {% block scripts_extra %}
 <script>
+function escHtml(val) {
+    return String(val ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+}
+
+function isValidIp(ip) {
+    const s = String(ip ?? "").trim();
+    const ipv4 = /^(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){3}$/;
+    const ipv6 = /^[0-9a-fA-F:]+$/;
+    return ipv4.test(s) || (s.includes(":") && ipv6.test(s));
+}
+
 async function startDiscovery(tipo) {
     const st = document.getElementById("discovery-status");
     const resBox = document.getElementById("discovery-results");
@@ -37,7 +53,7 @@ async function startDiscovery(tipo) {
         });
         pollDiscovery(resp.tarefa_id);
     } catch (e) {
-        st.innerHTML = `<div class="alert alert-danger small py-2">${e.message}</div>`;
+        st.innerHTML = `<div class="alert alert-danger small py-2">${escHtml(e.message)}</div>`;
     }
 }
 
@@ -45,31 +61,40 @@ async function pollDiscovery(taskId) {
     const st = document.getElementById("discovery-status");
     const resBox = document.getElementById("discovery-results");
     try {
-        const task = await window.apiFetch(`/api/cameras/descobrir/${taskId}`);
+        const task = await window.apiFetch(`/api/cameras/descobrir/${encodeURIComponent(taskId)}`);
         if (task.status === "rodando") {
             setTimeout(() => pollDiscovery(taskId), 1000);
             return;
         }
         if (task.status === "erro") {
-            st.innerHTML = `<div class="alert alert-danger small py-2">Erro: ${task.erro}</div>`;
+            st.innerHTML = `<div class="alert alert-danger small py-2">Erro: ${escHtml(task.erro)}</div>`;
             return;
         }
-        st.innerHTML = `<div class="alert alert-success small py-2">${task.resultados.length} dispositivo(s) encontrado(s).</div>`;
+        st.innerHTML = `<div class="alert alert-success small py-2">${Number(task.resultados.length)} dispositivo(s) encontrado(s).</div>`;
         if (!task.resultados.length) return;
 
         let rows = "";
         for (const item of task.resultados) {
-            const url = `/admin/cameras/nova?driver=${encodeURIComponent(item.driver_sugerido)}&host=${encodeURIComponent(item.ip)}&porta_onvif=${item.porta_onvif || ""}&porta_rtsp=${item.porta_rtsp || ""}&endpoint=${encodeURIComponent(item.endpoint || "")}`;
+            const ipOk = isValidIp(item.ip);
+            const portaOnvif = Number.isInteger(Number(item.porta_onvif)) && Number(item.porta_onvif) > 0 ? Number(item.porta_onvif) : "";
+            const portaRtsp = Number.isInteger(Number(item.porta_rtsp)) && Number(item.porta_rtsp) > 0 ? Number(item.porta_rtsp) : "";
+            const url = ipOk
+                ? `/admin/cameras/nova?driver=${encodeURIComponent(item.driver_sugerido || "")}&host=${encodeURIComponent(item.ip)}&porta_onvif=${portaOnvif}&porta_rtsp=${portaRtsp}&endpoint=${encodeURIComponent(item.endpoint || "")}`
+                : "#";
+            const disp = `${escHtml(item.fabricante || "—")} ${escHtml(item.modelo || "")}`.trim();
+            const acao = item.ja_cadastrada
+                ? '<span class="badge text-bg-success">Já cadastrada</span>'
+                : (ipOk ? `<a href="${escHtml(url)}" class="btn btn-sm btn-primary">Adicionar</a>` : '<span class="badge text-bg-secondary">IP inválido</span>');
             rows += `<tr>
-                <td><strong>${item.ip}</strong></td>
-                <td>${item.fabricante || "—"} ${item.modelo || ""}</td>
-                <td><span class="badge text-bg-light border">${item.driver_sugerido}</span></td>
-                <td>${item.ja_cadastrada ? '<span class="badge text-bg-success">Já cadastrada</span>' : `<a href="${url}" class="btn btn-sm btn-primary">Adicionar</a>`}</td>
+                <td><strong>${escHtml(item.ip)}</strong></td>
+                <td>${disp}</td>
+                <td><span class="badge text-bg-light border">${escHtml(item.driver_sugerido)}</span></td>
+                <td>${acao}</td>
             </tr>`;
         }
         resBox.innerHTML = `<div class="card shadow-sm border-0"><div class="table-responsive"><table class="table table-sm mb-0 align-middle"><thead><tr><th>IP</th><th>Dispositivo</th><th>Driver sugerido</th><th>Ação</th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
     } catch (e) {
-        st.innerHTML = `<div class="alert alert-danger small py-2">${e.message}</div>`;
+        st.innerHTML = `<div class="alert alert-danger small py-2">${escHtml(e.message)}</div>`;
     }
 }
 </script>

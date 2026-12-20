@@ -8,7 +8,7 @@ from pathlib import Path
 
 import httpx
 
-from app.config import Settings
+from app.config import Settings, mask_secret_url
 from app.timeutil import format_br, utc_now
 
 logger = logging.getLogger(__name__)
@@ -78,7 +78,7 @@ class TelegramNotifier:
                 resp.raise_for_status()
                 return True
         except Exception as exc:
-            logger.error("Falha ao enviar alerta no Telegram: %s", exc)
+            logger.error("Falha ao enviar alerta no Telegram: %s", mask_secret_url(str(exc)))
             return False
 
     async def send_message(self, text: str) -> tuple[bool, str | None]:
@@ -95,6 +95,9 @@ class TelegramNotifier:
                 )
                 resp.raise_for_status()
                 return True, None
+        except httpx.HTTPStatusError as exc:
+            logger.error("Erro ao enviar mensagem no Telegram: %s", mask_secret_url(str(exc)))
+            return False, f"Falha ao enviar mensagem pelo Telegram (HTTP {exc.response.status_code})."
         except Exception as exc:
-            logger.error("Erro ao enviar mensagem no Telegram: %s", exc)
-            return False, str(exc)
+            logger.error("Erro ao enviar mensagem no Telegram: %s", mask_secret_url(str(exc)))
+            return False, "Falha de conexão ao enviar mensagem pelo Telegram."

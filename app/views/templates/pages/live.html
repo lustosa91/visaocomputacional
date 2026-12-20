@@ -47,7 +47,7 @@
                         </div>
                     </div>
                     <div class="card-body p-2 bg-dark text-center position-relative" style="cursor:pointer; min-height: 180px;"
-                         onclick="openCameraZoom({{ c.id }}, '{{ c.nome|replace("'", "\\'") }}')">
+                         data-zoom-cam-id="{{ c.id }}" data-zoom-cam-name="{{ c.nome }}">
                         <img data-cam-snapshot="{{ c.id }}" alt="{{ c.nome }}" class="img-fluid rounded d-none" style="max-height: 260px; width: 100%; object-fit: cover;">
                         <div data-cam-offline class="text-white-50 py-5 small">
                             <i class="bi bi-camera-video-off fs-3 d-block mb-1"></i>

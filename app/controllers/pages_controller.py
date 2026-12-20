@@ -108,7 +108,7 @@ def page_login(
             "user": None,
         },
     )
-    set_login_csrf_cookie(resp, csrf_login, settings)
+    set_login_csrf_cookie(resp, csrf_login, settings, request=request)
     return resp
 
 
@@ -154,7 +154,7 @@ def page_login_submit(
             },
             status_code=exc.status_code,
         )
-        set_login_csrf_cookie(resp, csrf_login, settings)
+        set_login_csrf_cookie(resp, csrf_login, settings, request=request)
         return resp
 
     if user.trocar_senha:
@@ -165,7 +165,7 @@ def page_login_submit(
         target = safe_next
 
     resp = RedirectResponse(url=target, status_code=303)
-    set_session_cookie(resp, raw_token, remember_bool, settings)
+    set_session_cookie(resp, raw_token, remember_bool, settings, request=request)
     return resp
 
 

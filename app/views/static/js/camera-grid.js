@@ -57,6 +57,13 @@
             btn.addEventListener("click", () => applyGridCols(btn.dataset.gridCols));
         });
 
+        document.addEventListener("click", (e) => {
+            const target = e.target.closest("[data-zoom-cam-id]");
+            if (target) {
+                window.openCameraZoom(parseInt(target.dataset.zoomCamId, 10), target.dataset.zoomCamName || "Câmera");
+            }
+        });
+
         const modalEl = document.getElementById("cameraZoomModal");
         if (modalEl) {
             modalEl.addEventListener("hidden.bs.modal", () => {

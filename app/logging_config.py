@@ -12,20 +12,32 @@ from app.config import mask_secret_url
 class SecretMaskingFilter(logging.Filter):
     """Mascara senhas RTSP e tokens do Telegram antes de gravar logs."""
 
+    @staticmethod
+    def _mask_val(val):
+        if isinstance(val, str):
+            return mask_secret_url(val)
+        if isinstance(val, (int, float, bool)) or val is None:
+            return val
+        return mask_secret_url(str(val))
+
     def filter(self, record: logging.LogRecord) -> bool:
         if isinstance(record.msg, str):
             record.msg = mask_secret_url(record.msg)
         if record.args:
             if isinstance(record.args, dict):
-                record.args = {
-                    k: mask_secret_url(v) if isinstance(v, str) else v
-                    for k, v in record.args.items()
-                }
+                record.args = {k: self._mask_val(v) for k, v in record.args.items()}
             elif isinstance(record.args, tuple):
-                record.args = tuple(
-                    mask_secret_url(a) if isinstance(a, str) else a for a in record.args
-                )
+                record.args = tuple(self._mask_val(a) for a in record.args)
+        if record.exc_text:
+            record.exc_text = mask_secret_url(record.exc_text)
         return True
+
+
+class SecretMaskingFormatter(logging.Formatter):
+    """Garante mascaramento sobre mensagem formatada e stack traces."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        return mask_secret_url(super().format(record))
 
 
 def setup_logging(logs_dir: Path, level: str = "INFO") -> None:
@@ -40,7 +52,7 @@ def setup_logging(logs_dir: Path, level: str = "INFO") -> None:
     for handler in list(root_logger.handlers):
         root_logger.removeHandler(handler)
 
-    formatter = logging.Formatter(
+    formatter = SecretMaskingFormatter(
         fmt="%(asctime)s | %(levelname)-8s | %(name)s | %(message)s",
         datefmt="%Y-%m-%d %H:%M:%S",
     )
@@ -64,3 +76,7 @@ def setup_logging(logs_dir: Path, level: str = "INFO") -> None:
 
     root_logger.addHandler(file_handler)
     root_logger.addHandler(console_handler)
+
+    # Evita que bibliotecas HTTP loguem URL completa do bot Telegram em INFO.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.getLogger("httpcore").setLevel(logging.WARNING)

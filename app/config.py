@@ -124,6 +124,14 @@ class Settings(BaseSettings):
     enable_scheduler: bool = True
 
     @property
+    def effective_cookie_secure(self) -> bool:
+        return bool(
+            self.cookie_secure
+            or (self.ssl_certfile.strip() and self.ssl_keyfile.strip())
+            or self.public_base_url.strip().lower().startswith("https://")
+        )
+
+    @property
     def db_dir(self) -> Path:
         return self.data_dir / "db"
 

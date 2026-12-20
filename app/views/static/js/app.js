@@ -80,13 +80,21 @@
         el.innerHTML = `
             <div class="d-flex">
                 <div class="toast-body">
-                    <strong>${title}</strong><br>
-                    <span>${body}</span>
-                    ${linkHref ? `<div class="mt-1"><a href="${linkHref}" class="btn btn-sm btn-light">Ver evento</a></div>` : ""}
+                    <strong data-toast-title></strong><br>
+                    <span data-toast-body></span>
+                    <div class="mt-1 d-none" data-toast-link-wrap><a class="btn btn-sm btn-light" data-toast-link>Ver evento</a></div>
                 </div>
                 <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast"></button>
             </div>
         `;
+        el.querySelector("[data-toast-title]").textContent = String(title ?? "");
+        el.querySelector("[data-toast-body]").textContent = String(body ?? "");
+        if (typeof linkHref === "string" && linkHref.startsWith("/")) {
+            const linkWrap = el.querySelector("[data-toast-link-wrap]");
+            const linkEl = el.querySelector("[data-toast-link]");
+            linkEl.setAttribute("href", linkHref);
+            linkWrap.classList.remove("d-none");
+        }
         container.appendChild(el);
         const toast = new bootstrap.Toast(el, { delay: 8000 });
         toast.show();
@@ -139,6 +147,12 @@
     document.addEventListener("DOMContentLoaded", () => {
         initSoundButtons();
         connectWebSocket();
+        document.addEventListener("click", (e) => {
+            const btn = e.target.closest("[data-select-local-folder]");
+            if (btn && typeof window.selectLocalFolder === "function") {
+                window.selectLocalFolder(btn.dataset.selectLocalFolder);
+            }
+        });
     });
 
     // ---------- Diálogos no padrão modal (substituem alert/confirm/prompt nativos) ----------

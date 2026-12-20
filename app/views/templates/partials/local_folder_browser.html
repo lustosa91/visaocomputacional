@@ -33,7 +33,7 @@
             <i class="bi bi-folder-fill text-warning me-1"></i> {{ p.nome }}
         </button>
         <button type="button" class="btn btn-sm btn-outline-primary"
-                onclick="selectLocalFolder('{{ p.caminho|replace('\\', '\\\\') }}')">
+                data-select-local-folder="{{ p.caminho }}">
             Selecionar
         </button>
     </div>
@@ -43,7 +43,7 @@
 {% if listing.atual %}
 <div class="d-grid">
     <button type="button" class="btn btn-primary btn-sm"
-            onclick="selectLocalFolder('{{ listing.atual|replace('\\', '\\\\') }}')">
+            data-select-local-folder="{{ listing.atual }}">
         Usar esta pasta: {{ listing.atual }}
     </button>
 </div>

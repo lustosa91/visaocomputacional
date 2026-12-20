@@ -9,7 +9,7 @@ from app.db.session import get_session
 from app.models.entities import Usuario
 from app.models.schemas import PersonCreate, PersonUpdate
 from app.security.csrf import verify_csrf
-from app.security.deps import require_admin, require_user
+from app.security.deps import require_admin
 from app.services.people_service import (
     create_person,
     delete_person,
@@ -23,7 +23,7 @@ router = APIRouter(prefix="/api/pessoas", tags=["pessoas"])
 
 @router.get("")
 def api_list_people(
-    _: Usuario = Depends(require_user),
+    _: Usuario = Depends(require_admin),
     session: Session = Depends(get_session),
 ) -> list[dict]:
     return list_people_with_counts(session)
@@ -81,7 +81,7 @@ def api_delete_person(
 @router.get("/{pessoa_id}/rostos")
 def api_person_faces(
     pessoa_id: int,
-    _: Usuario = Depends(require_user),
+    _: Usuario = Depends(require_admin),
     session: Session = Depends(get_session),
 ) -> dict:
     person, faces = get_person_faces(session, pessoa_id)

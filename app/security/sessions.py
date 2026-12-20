@@ -7,7 +7,7 @@ import secrets
 from datetime import timedelta
 from typing import Optional
 
-from fastapi import Response
+from fastapi import Request, Response
 from sqlmodel import Session, select
 
 from app.config import Settings
@@ -150,15 +150,22 @@ def set_session_cookie(
     raw_token: str,
     lembrar: bool,
     settings: Settings,
+    request: Optional[Request] = None,
 ) -> None:
     max_age = int(timedelta(days=settings.remember_days).total_seconds()) if lembrar else None
+    is_https = request is not None and request.url.scheme == "https"
+    secure = bool(
+        settings.cookie_secure
+        or is_https
+        or (request is None and settings.effective_cookie_secure)
+    )
     response.set_cookie(
         key=SESSION_COOKIE_NAME,
         value=raw_token,
         httponly=True,
         samesite="lax",
         path="/",
-        secure=settings.cookie_secure,
+        secure=secure,
         max_age=max_age,
     )
 

@@ -39,7 +39,7 @@
                 {% if c.ip_sugerido %}
                 <div class="alert alert-warning py-1 px-2 small mt-1 mb-0">
                     IP alterado detectado: <strong>{{ c.ip_sugerido }}</strong>
-                    <button type="button" class="btn btn-sm btn-warning py-0 ms-2" onclick="updateCamIp({{ c.id }}, '{{ c.ip_sugerido }}')">
+                    <button type="button" class="btn btn-sm btn-warning py-0 ms-2" data-update-ip-cam="{{ c.id }}" data-new-ip="{{ c.ip_sugerido }}">
                         Atualizar IP para {{ c.ip_sugerido }}
                     </button>
                 </div>
@@ -89,6 +89,13 @@ async function updateCamIp(id, newIp) {
         location.reload();
     } catch (e) { uiErro(e.message); }
 }
+
+document.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-update-ip-cam]");
+    if (btn) {
+        updateCamIp(parseInt(btn.dataset.updateIpCam, 10), btn.dataset.newIp);
+    }
+});
 
 // Reordenação por drag-and-drop
 const list = document.getElementById("cameras-sortable");

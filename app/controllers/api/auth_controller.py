@@ -49,7 +49,7 @@ def login(
         user_agent=request.headers.get("User-Agent"),
         settings=settings,
     )
-    set_session_cookie(response, raw_token, payload.lembrar, settings)
+    set_session_cookie(response, raw_token, payload.lembrar, settings, request=request)
     return {
         "usuario": UserOut(
             id=user.id,
