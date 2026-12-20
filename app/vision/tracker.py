@@ -130,6 +130,12 @@ def _bbox_center(bbox: list[float]) -> tuple[float, float]:
     return (bbox[0] + bbox[2]) / 2.0, (bbox[1] + bbox[3]) / 2.0
 
 
+# Rosto fora do filtro de qualidade (perfil, borrado) só é reconhecido com limiar + esta margem.
+# Medido nos dados reais: o morador de lado ficou em 0,84-0,87 contra a própria galeria e
+# rostos desconhecidos em ~0,05; com limiar 0,45 de dia isso exige 0,55.
+MARGEM_ROSTO_DIFICIL = 0.10
+
+
 class FaceTracker:
     """Associa rostos em sequência e aplica votação temporal para evitar falsos alarmes."""
 
@@ -246,11 +252,23 @@ class FaceTracker:
                 # Ignora detecções muito fracas/ruído, mas acompanha rostos reais de perfil/borrados.
                 if "baixa_confianca" in face.invalid_reasons or face.det_score < 0.5:
                     continue
-                label = "Não identificado"
-                match_recognized = False
-                match_pid = None
-                match_nome = None
-                match_score = 0.0
+                # Rosto de lado/borrado também é comparado com a galeria (que aprende esses ângulos
+                # quando o admin confirma a pessoa nos eventos), mas exige mais certeza.
+                match = gallery.match(
+                    face.embedding, mode=mode, threshold=threshold + MARGEM_ROSTO_DIFICIL
+                )
+                if match.recognized and match.pessoa_nome:
+                    label = match.pessoa_nome
+                    match_recognized = True
+                    match_pid = match.pessoa_id
+                    match_nome = match.pessoa_nome
+                    match_score = match.score
+                else:
+                    label = "Não identificado"
+                    match_recognized = False
+                    match_pid = None
+                    match_nome = None
+                    match_score = 0.0
             else:
                 match = gallery.match(face.embedding, mode=mode, threshold=threshold)
                 label = match.pessoa_nome if match.recognized and match.pessoa_nome else "Desconhecido"
