@@ -212,3 +212,54 @@ def test_desfazer_evento_restaura_estado_do_tipo_certo():
     tracker.desfazer_evento(ev)
     assert tracker.last_unknown_alert_at == {} and tracker.last_unknown_event_at == {}
     assert _confirmar(tracker, gal, _rosto(True, 51), t0=10.0)[0].should_notify
+
+
+def _vec_com_similaridade(base: np.ndarray, sim: float, seed: int) -> np.ndarray:
+    """Vetor unitário com cosseno exato ``sim`` em relação a ``base``."""
+    ort = make_unit_vec(seed)
+    ort = ort - float(ort @ base) * base
+    ort /= np.linalg.norm(ort)
+    v = sim * base + np.sqrt(1 - sim**2) * ort
+    return (v / np.linalg.norm(v)).astype(np.float32)
+
+
+def _rosto_com(emb: np.ndarray, valido: bool) -> DetectedFace:
+    f = _rosto(valido, 1)
+    f.embedding = emb
+    return f
+
+
+def test_rosto_de_lado_do_morador_e_reconhecido_pela_galeria():
+    """Caso real: o morador de lado batia 0,84-0,87 com a galeria, mas nem era comparado e alertava."""
+    base = make_unit_vec(1)
+    gal = _gallery_with_person(1, "Henrique", base)
+    tracker = FaceTracker(confirm_window=8, confirm_min_votes=5)
+    frame = np.zeros((200, 200, 3), dtype=np.uint8)
+    de_lado = _rosto_com(_vec_com_similaridade(base, 0.85, seed=7), valido=False)
+
+    eventos, anotacoes = [], []
+    for i in range(6):
+        evs, anns = tracker.process_detections([de_lado], frame, gal, "dia", 0.45, now_mono=float(i))
+        eventos.extend(evs)
+        anotacoes = anns
+    assert anotacoes[0].label == "Henrique" and anotacoes[0].recognized
+    assert len(eventos) == 1
+    assert eventos[0].tipo == "reconhecido" and eventos[0].pessoa_id == 1
+    assert not eventos[0].should_notify
+
+
+def test_rosto_de_lado_exige_margem_extra_de_certeza():
+    base = make_unit_vec(1)
+    gal = _gallery_with_person(1, "Henrique", base)
+    frame = np.zeros((200, 200, 3), dtype=np.uint8)
+    duvidoso = _vec_com_similaridade(base, 0.50, seed=8)  # passa 0,45, mas não 0,55
+
+    _, anns = FaceTracker().process_detections(
+        [_rosto_com(duvidoso, valido=True)], frame, gal, "dia", 0.45, now_mono=0.0
+    )
+    assert anns[0].recognized  # rosto de frente: limiar normal
+
+    _, anns = FaceTracker().process_detections(
+        [_rosto_com(duvidoso, valido=False)], frame, gal, "dia", 0.45, now_mono=0.0
+    )
+    assert not anns[0].recognized and anns[0].label == "Não identificado"
