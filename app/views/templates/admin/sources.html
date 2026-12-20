@@ -72,22 +72,22 @@ async function addLocalSource() {
     const caminho = document.getElementById("local-path-input").value.trim();
     if (!caminho) return;
     try { await window.apiFetch("/api/fontes", { method: "POST", body: JSON.stringify({ tipo: "local", caminho }) }); location.reload(); }
-    catch (e) { alert(e.message); }
+    catch (e) { uiErro(e.message); }
 }
 async function addDriveSource() {
     const url_ou_id = document.getElementById("drive-url-input").value.trim();
     if (!url_ou_id) return;
     try { await window.apiFetch("/api/fontes", { method: "POST", body: JSON.stringify({ tipo: "drive", url_ou_id }) }); location.reload(); }
-    catch (e) { alert(e.message); }
+    catch (e) { uiErro(e.message); }
 }
 async function toggleSource(id, ativo) {
     try { await window.apiFetch(`/api/fontes/${id}`, { method: "PATCH", body: JSON.stringify({ ativo }) }); location.reload(); }
-    catch (e) { alert(e.message); }
+    catch (e) { uiErro(e.message); }
 }
 async function deleteSource(id) {
-    if (!confirm("Remover esta fonte?")) return;
+    if (!(await uiConfirmar("Remover esta fonte?", { perigo: true, botaoOk: "Remover" }))) return;
     try { await window.apiFetch(`/api/fontes/${id}`, { method: "DELETE" }); location.reload(); }
-    catch (e) { alert(e.message); }
+    catch (e) { uiErro(e.message); }
 }
 async function triggerSync(fonte_id) {
     try {
@@ -95,7 +95,7 @@ async function triggerSync(fonte_id) {
         if (res.execucao_id && window.htmx) {
             htmx.ajax("GET", `/ui/sync/${res.execucao_id}/progresso`, { target: "#config-sync-progress", swap: "innerHTML" });
         }
-    } catch (e) { alert(e.message); }
+    } catch (e) { uiErro(e.message); }
 }
 </script>
 {% endblock %}

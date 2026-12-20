@@ -59,7 +59,7 @@
 async function abrirCadastroGuiado() {
     let id = document.getElementById("guiado-pessoa").value;
     if (id === "__nova__") {
-        const nome = (prompt("Nome da nova pessoa:") || "").trim();
+        const nome = ((await uiPerguntar("Nome da nova pessoa:", { titulo: "Nova pessoa", placeholder: "Ex.: Maria Silva", botaoOk: "Criar" })) || "").trim();
         if (!nome) return;
         try {
             const p = await window.apiFetch("/api/pessoas", {
@@ -68,7 +68,7 @@ async function abrirCadastroGuiado() {
             });
             id = p.id;
         } catch (e) {
-            alert(e.message);
+            uiErro(e.message);
             return;
         }
     }

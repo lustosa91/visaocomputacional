@@ -67,27 +67,27 @@
 <script>
 async function restartCam(id) {
     try { await window.apiFetch(`/api/cameras/${id}/reiniciar`, { method: "POST" }); location.reload(); }
-    catch (e) { alert(e.message); }
+    catch (e) { uiErro(e.message); }
 }
 async function archiveCam(id) {
-    if (!confirm("Arquivar esta câmera?")) return;
+    if (!(await uiConfirmar("Arquivar esta câmera? Ela deixa de ser analisada.", { perigo: true, botaoOk: "Arquivar" }))) return;
     try { await window.apiFetch(`/api/cameras/${id}/arquivar`, { method: "POST" }); location.reload(); }
-    catch (e) { alert(e.message); }
+    catch (e) { uiErro(e.message); }
 }
 async function restoreCam(id) {
     try { await window.apiFetch(`/api/cameras/${id}/restaurar`, { method: "POST" }); location.reload(); }
-    catch (e) { alert(e.message); }
+    catch (e) { uiErro(e.message); }
 }
 async function deleteCam(id) {
-    if (!confirm("Excluir permanentemente esta câmera?")) return;
+    if (!(await uiConfirmar("Excluir permanentemente esta câmera? Não dá para desfazer.", { perigo: true }))) return;
     try { await window.apiFetch(`/api/cameras/${id}`, { method: "DELETE" }); location.reload(); }
-    catch (e) { alert(e.message); }
+    catch (e) { uiErro(e.message); }
 }
 async function updateCamIp(id, newIp) {
     try {
         await window.apiFetch(`/api/cameras/${id}`, { method: "PATCH", body: JSON.stringify({ host: newIp }) });
         location.reload();
-    } catch (e) { alert(e.message); }
+    } catch (e) { uiErro(e.message); }
 }
 
 // Reordenação por drag-and-drop

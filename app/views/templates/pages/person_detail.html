@@ -51,13 +51,13 @@ async function excluirPessoa(btn) {
     const msg = `Excluir ${nome} definitivamente?\n\n` +
         `Serão apagados ${rostos} rosto(s) e as fotos do cadastro guiado. ` +
         `Os eventos antigos continuam no histórico, sem o nome. Não dá para desfazer.`;
-    if (!confirm(msg)) return;
+    if (!(await uiConfirmar(msg, { perigo: true, titulo: "Excluir pessoa" }))) return;
     btn.disabled = true;
     try {
         await window.apiFetch(`/api/pessoas/${encodeURIComponent(id)}`, { method: "DELETE" });
         location.href = "/admin/pessoas";
     } catch (err) {
-        alert(err.message);
+        uiErro(err.message);
         btn.disabled = false;
     }
 }
@@ -70,7 +70,7 @@ async function unlabelFace(id) {
         });
         location.reload();
     } catch (err) {
-        alert(err.message);
+        uiErro(err.message);
     }
 }
 </script>

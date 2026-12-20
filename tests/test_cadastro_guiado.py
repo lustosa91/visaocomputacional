@@ -336,3 +336,25 @@ def test_excluir_pessoa_exige_admin_e_csrf(app_client):
     assert client.delete(f"/api/pessoas/{pid}", headers={"X-CSRF-Token": csrf_v}).status_code == 403
     with Session(engine) as s:
         assert s.get(Pessoa, pid) is not None
+
+
+def test_pessoas_vazio_mostra_aviso_e_atalho(app_client):
+    client, _, engine = app_client
+    _login(client)
+    html = client.get("/admin/pessoas").text
+    assert "Nenhuma pessoa cadastrada" in html and 'href="/admin/cadastrar-pessoa"' in html
+    _criar_pessoa(engine)
+    assert "Nenhuma pessoa cadastrada" not in client.get("/admin/pessoas").text
+
+
+def test_paginas_nao_usam_dialogos_nativos():
+    import re
+
+    base = Path(__file__).resolve().parent.parent / "app" / "views" / "templates"
+    nativos = [
+        f"{f.name}:{n}"
+        for f in base.rglob("*.html")
+        for n, linha in enumerate(f.read_text(encoding="utf-8").splitlines(), 1)
+        if re.search(r"(^|[^.\w])(alert|confirm|prompt)\(", linha)
+    ]
+    assert nativos == []  # use uiAlerta / uiErro / uiConfirmar / uiPerguntar (app.js)

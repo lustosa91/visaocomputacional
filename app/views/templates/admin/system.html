@@ -81,15 +81,15 @@
 <script>
 async function createBackupNow() {
     try { await window.apiFetch("/api/sistema/backups", { method: "POST" }); location.reload(); }
-    catch (e) { alert(e.message); }
+    catch (e) { uiErro(e.message); }
 }
 async function recalcNight() {
-    try { await window.apiFetch("/api/sistema/recalcular-embeddings-noturnos", { method: "POST" }); alert("Recálculo iniciado."); }
-    catch (e) { alert(e.message); }
+    try { await window.apiFetch("/api/sistema/recalcular-embeddings-noturnos", { method: "POST" }); uiAlerta("Recálculo iniciado.", { tipo: "sucesso" }); }
+    catch (e) { uiErro(e.message); }
 }
 async function restartAllCams() {
-    try { await window.apiFetch("/api/sistema/reiniciar-cameras", { method: "POST" }); alert("Câmeras reiniciadas."); }
-    catch (e) { alert(e.message); }
+    try { await window.apiFetch("/api/sistema/reiniciar-cameras", { method: "POST" }); uiAlerta("Câmeras reiniciadas.", { tipo: "sucesso" }); }
+    catch (e) { uiErro(e.message); }
 }
 </script>
 {% endblock %}

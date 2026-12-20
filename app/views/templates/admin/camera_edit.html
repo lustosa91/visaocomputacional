@@ -153,9 +153,9 @@ async function saveCameraEdit() {
 
     try {
         await window.apiFetch(`/api/cameras/${CAM_ID}`, { method: "PATCH", body: JSON.stringify(payload) });
-        alert("Alterações salvas e aplicadas.");
+        await uiAlerta("Alterações salvas e aplicadas.", { tipo: "sucesso" });
         location.reload();
-    } catch (e) { alert(e.message); }
+    } catch (e) { uiErro(e.message); }
 }
 
 async function testSavedCamera() {
@@ -172,14 +172,14 @@ async function testSavedCamera() {
 }
 
 async function restartSavedCamera() {
-    try { await window.apiFetch(`/api/cameras/${CAM_ID}/reiniciar`, { method: "POST" }); alert("Conexão reiniciada."); }
-    catch (e) { alert(e.message); }
+    try { await window.apiFetch(`/api/cameras/${CAM_ID}/reiniciar`, { method: "POST" }); uiAlerta("Conexão reiniciada.", { tipo: "sucesso" }); }
+    catch (e) { uiErro(e.message); }
 }
 
 async function archiveSavedCamera() {
-    if (!confirm("Arquivar esta câmera?")) return;
+    if (!(await uiConfirmar("Arquivar esta câmera? Ela deixa de ser analisada.", { perigo: true, botaoOk: "Arquivar" }))) return;
     try { await window.apiFetch(`/api/cameras/${CAM_ID}/arquivar`, { method: "POST" }); location.href = "/admin/cameras"; }
-    catch (e) { alert(e.message); }
+    catch (e) { uiErro(e.message); }
 }
 </script>
 {% endblock %}

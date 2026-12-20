@@ -206,7 +206,7 @@ async function recalcEvaluation() {
         await window.apiFetch("/api/avaliacao/recalcular", { method: "POST" });
         setTimeout(() => location.reload(), 1200);
     } catch (err) {
-        alert(err.message);
+        uiErro(err.message);
     }
 }
 
@@ -218,7 +218,7 @@ async function applyThreshold(modo) {
         });
         location.reload();
     } catch (err) {
-        alert(err.message);
+        uiErro(err.message);
     }
 }
 

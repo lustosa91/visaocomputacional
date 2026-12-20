@@ -140,4 +140,101 @@
         initSoundButtons();
         connectWebSocket();
     });
+
+    // ---------- Diálogos no padrão modal (substituem alert/confirm/prompt nativos) ----------
+    const TIPOS_DIALOGO = {
+        info: { icone: "bi-info-circle-fill", cor: "text-primary", titulo: "Aviso" },
+        sucesso: { icone: "bi-check-circle-fill", cor: "text-success", titulo: "Pronto" },
+        erro: { icone: "bi-exclamation-octagon-fill", cor: "text-danger", titulo: "Erro" },
+        confirmar: { icone: "bi-question-circle-fill", cor: "text-primary", titulo: "Confirmar" },
+        perigo: { icone: "bi-exclamation-triangle-fill", cor: "text-danger", titulo: "Atenção" },
+    };
+    let filaDialogos = Promise.resolve();
+
+    function abrirDialogo(opts) {
+        const exibir = () => new Promise((resolve) => {
+            if (!window.bootstrap?.Modal) {
+                // Sem Bootstrap (falha de CDN): cai no diálogo nativo para não travar o fluxo.
+                if (opts.entrada) return resolve(window.prompt(opts.mensagem, opts.valorPadrao || ""));
+                if (opts.cancelar) return resolve(window.confirm(opts.mensagem));
+                window.alert(opts.mensagem);
+                return resolve(true);
+            }
+            const tipo = TIPOS_DIALOGO[opts.tipo] || TIPOS_DIALOGO.info;
+            const el = document.createElement("div");
+            el.className = "modal fade";
+            el.tabIndex = -1;
+            el.setAttribute("role", "dialog");
+            el.setAttribute("aria-modal", "true");
+            el.innerHTML = `
+                <div class="modal-dialog modal-dialog-centered">
+                    <div class="modal-content">
+                        <div class="modal-header">
+                            <h5 class="modal-title d-flex align-items-center">
+                                <i class="bi ${tipo.icone} ${tipo.cor} me-2" aria-hidden="true"></i><span data-titulo></span>
+                            </h5>
+                            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+                        </div>
+                        <div class="modal-body">
+                            <p class="mb-0" data-mensagem style="white-space:pre-line"></p>
+                            ${opts.entrada ? '<input type="text" class="form-control mt-3" data-entrada>' : ""}
+                        </div>
+                        <div class="modal-footer">
+                            ${opts.cancelar ? '<button type="button" class="btn btn-outline-secondary" data-cancelar></button>' : ""}
+                            <button type="button" class="btn ${opts.tipo === "perigo" ? "btn-danger" : "btn-primary"}" data-ok></button>
+                        </div>
+                    </div>
+                </div>`;
+            // textContent: mensagens de erro e nomes nunca viram HTML.
+            el.querySelector("[data-titulo]").textContent = opts.titulo || tipo.titulo;
+            el.querySelector("[data-mensagem]").textContent = String(opts.mensagem ?? "");
+            el.querySelector("[data-ok]").textContent = opts.botaoOk || "OK";
+            const btnCancelar = el.querySelector("[data-cancelar]");
+            if (btnCancelar) btnCancelar.textContent = opts.botaoCancelar || "Cancelar";
+            const entrada = el.querySelector("[data-entrada]");
+            if (entrada) {
+                entrada.value = opts.valorPadrao || "";
+                if (opts.placeholder) entrada.placeholder = opts.placeholder;
+            }
+            document.body.appendChild(el);
+
+            const modal = new window.bootstrap.Modal(el);
+            let resultado = opts.cancelar ? (opts.entrada ? null : false) : true;
+            const confirmar = () => {
+                resultado = entrada ? entrada.value : true;
+                modal.hide();
+            };
+            el.querySelector("[data-ok]").addEventListener("click", confirmar);
+            btnCancelar?.addEventListener("click", () => modal.hide());
+            entrada?.addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); confirmar(); } });
+            el.addEventListener("shown.bs.modal", () => (entrada || el.querySelector("[data-ok]")).focus());
+            el.addEventListener("hidden.bs.modal", () => {
+                modal.dispose();
+                el.remove();
+                resolve(resultado);
+            });
+            modal.show();
+        });
+        // Um diálogo por vez: os seguintes aguardam o anterior fechar.
+        const p = filaDialogos.then(exibir, exibir);
+        filaDialogos = p.catch(() => {});
+        return p;
+    }
+
+    /** Aviso informativo. `tipo`: "info" | "sucesso". Resolve quando fechado. */
+    window.uiAlerta = (mensagem, opts = {}) => abrirDialogo({ tipo: "info", ...opts, mensagem });
+    /** Mensagem de erro (vermelha). */
+    window.uiErro = (mensagem, opts = {}) => abrirDialogo({ ...opts, tipo: "erro", mensagem });
+    /** Confirmação: resolve true/false. Use `{ perigo: true }` para ações destrutivas. */
+    window.uiConfirmar = (mensagem, opts = {}) => abrirDialogo({
+        ...opts,
+        tipo: opts.perigo ? "perigo" : "confirmar",
+        cancelar: true,
+        botaoOk: opts.botaoOk || (opts.perigo ? "Excluir" : "Confirmar"),
+        mensagem,
+    });
+    /** Pergunta com campo de texto: resolve a string digitada ou null se cancelado. */
+    window.uiPerguntar = (mensagem, opts = {}) => abrirDialogo({
+        tipo: "confirmar", ...opts, cancelar: true, entrada: true, mensagem,
+    });
 })();

@@ -47,6 +47,19 @@
             </div>
         </div>
     </div>
+    {% else %}
+    <div class="col-12">
+        <div class="card shadow-sm border-0">
+            <div class="card-body text-center py-5">
+                <i class="bi bi-person-x display-4 text-muted" aria-hidden="true"></i>
+                <h5 class="mt-3 mb-1">Nenhuma pessoa cadastrada</h5>
+                <p class="text-muted mb-4">Cadastre quem mora ou frequenta a casa para que as câmeras reconheçam e não gerem alerta de desconhecido.</p>
+                <a href="/admin/cadastrar-pessoa" class="btn btn-primary" style="min-height:44px">
+                    <i class="bi bi-person-plus me-1"></i>Cadastrar pessoa
+                </a>
+            </div>
+        </div>
+    </div>
     {% endfor %}
 </div>
 
@@ -95,7 +108,7 @@ async function createPerson() {
         });
         location.reload();
     } catch (err) {
-        alert(err.message);
+        uiErro(err.message);
     }
 }
 
@@ -104,13 +117,13 @@ async function excluirPessoa(btn) {
     const msg = `Excluir ${nome} definitivamente?\n\n` +
         `Serão apagados ${rostos} rosto(s) e as fotos do cadastro guiado. ` +
         `Os eventos antigos continuam no histórico, sem o nome. Não dá para desfazer.`;
-    if (!confirm(msg)) return;
+    if (!(await uiConfirmar(msg, { perigo: true, titulo: "Excluir pessoa" }))) return;
     btn.disabled = true;
     try {
         await window.apiFetch(`/api/pessoas/${encodeURIComponent(id)}`, { method: "DELETE" });
         location.href = "/admin/pessoas";
     } catch (err) {
-        alert(err.message);
+        uiErro(err.message);
         btn.disabled = false;
     }
 }
@@ -123,7 +136,7 @@ async function togglePersonActive(id, ativo) {
         });
         location.reload();
     } catch (err) {
-        alert(err.message);
+        uiErro(err.message);
     }
 }
 </script>

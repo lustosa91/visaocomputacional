@@ -80,19 +80,19 @@ async function updateProfile(e) {
             body: JSON.stringify({ nome: document.getElementById("acc-nome").value })
         });
         location.reload();
-    } catch (err) { alert(err.message); }
+    } catch (err) { uiErro(err.message); }
 }
 async function revokeSession(id) {
     try {
         await window.apiFetch(`/api/conta/sessoes/${id}`, { method: "DELETE" });
         location.reload();
-    } catch (err) { alert(err.message); }
+    } catch (err) { uiErro(err.message); }
 }
 async function revokeOtherSessions() {
     try {
         await window.apiFetch("/api/conta/sessoes/encerrar-outras", { method: "POST" });
         location.reload();
-    } catch (err) { alert(err.message); }
+    } catch (err) { uiErro(err.message); }
 }
 </script>
 {% endblock %}

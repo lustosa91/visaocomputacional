@@ -207,7 +207,7 @@ async function addLocalSource() {
     try {
         await window.apiFetch("/api/fontes", { method: "POST", body: JSON.stringify({ tipo: "local", caminho }) });
         location.href = "/admin/config?tab=fontes";
-    } catch (err) { alert(err.message); }
+    } catch (err) { uiErro(err.message); }
 }
 
 async function addDriveSource() {
@@ -216,22 +216,22 @@ async function addDriveSource() {
     try {
         await window.apiFetch("/api/fontes", { method: "POST", body: JSON.stringify({ tipo: "drive", url_ou_id }) });
         location.href = "/admin/config?tab=fontes";
-    } catch (err) { alert(err.message); }
+    } catch (err) { uiErro(err.message); }
 }
 
 async function toggleSource(id, ativo) {
     try {
         await window.apiFetch(`/api/fontes/${id}`, { method: "PATCH", body: JSON.stringify({ ativo }) });
         location.reload();
-    } catch (err) { alert(err.message); }
+    } catch (err) { uiErro(err.message); }
 }
 
 async function deleteSource(id) {
-    if (!confirm("Remover esta fonte? Os rostos dela sairão da galeria.")) return;
+    if (!(await uiConfirmar("Remover esta fonte? Os rostos dela sairão da galeria.", { perigo: true, botaoOk: "Remover" }))) return;
     try {
         await window.apiFetch(`/api/fontes/${id}`, { method: "DELETE" });
         location.reload();
-    } catch (err) { alert(err.message); }
+    } catch (err) { uiErro(err.message); }
 }
 
 async function triggerSync(fonte_id) {
@@ -240,7 +240,7 @@ async function triggerSync(fonte_id) {
         if (res.execucao_id && window.htmx) {
             htmx.ajax("GET", `/ui/sync/${res.execucao_id}/progresso`, { target: "#config-sync-progress", swap: "innerHTML" });
         }
-    } catch (err) { alert(err.message); }
+    } catch (err) { uiErro(err.message); }
 }
 
 async function saveConfigForm(event, form) {
@@ -252,22 +252,22 @@ async function saveConfigForm(event, form) {
     });
     try {
         await window.apiFetch("/api/config", { method: "PATCH", body: JSON.stringify(payload) });
-        alert("Configurações salvas.");
-    } catch (err) { alert(err.message); }
+        uiAlerta("Configurações salvas.", { tipo: "sucesso" });
+    } catch (err) { uiErro(err.message); }
 }
 
 async function testTelegram() {
     try {
         await window.apiFetch("/api/config/telegram/teste", { method: "POST" });
-        alert("Mensagem de teste enviada!");
-    } catch (err) { alert(err.message); }
+        uiAlerta("Mensagem de teste enviada!", { tipo: "sucesso" });
+    } catch (err) { uiErro(err.message); }
 }
 
 async function recalcNightEmbeddings() {
     try {
         await window.apiFetch("/api/config/recalcular-noturnos", { method: "POST" });
-        alert("Recálculo iniciado em segundo plano.");
-    } catch (err) { alert(err.message); }
+        uiAlerta("Recálculo iniciado em segundo plano.", { tipo: "sucesso" });
+    } catch (err) { uiErro(err.message); }
 }
 
 async function createUser(event) {
@@ -283,14 +283,14 @@ async function createUser(event) {
             })
         });
         location.href = "/config?tab=usuarios";
-    } catch (err) { alert(err.message); }
+    } catch (err) { uiErro(err.message); }
 }
 
 async function toggleUserActive(id, ativo) {
     try {
         await window.apiFetch(`/api/usuarios/${id}`, { method: "PATCH", body: JSON.stringify({ ativo }) });
         location.href = "/config?tab=usuarios";
-    } catch (err) { alert(err.message); }
+    } catch (err) { uiErro(err.message); }
 }
 </script>
 {% endblock %}

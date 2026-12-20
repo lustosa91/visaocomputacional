@@ -135,32 +135,32 @@ async function submitCreateUser() {
         } else {
             location.reload();
         }
-    } catch (e) { alert(e.message); }
+    } catch (e) { uiErro(e.message); }
 }
 
 async function resetUserPwd(id) {
-    if (!confirm("Gerar nova senha temporária e encerrar sessões deste usuário?")) return;
+    if (!(await uiConfirmar("Gerar nova senha temporária e encerrar as sessões deste usuário?", { botaoOk: "Gerar senha" }))) return;
     try {
         const res = await window.apiFetch(`/api/usuarios/${id}/redefinir-senha`, { method: "POST" });
         const box = document.getElementById("temp-pwd-alert");
         box.classList.remove("d-none");
         box.innerHTML = `<strong>Senha redefinida!</strong> Nova senha temporária: <code>${res.senha_temporaria}</code> <button class="btn btn-sm btn-outline-dark py-0 ms-2" onclick="navigator.clipboard.writeText('${res.senha_temporaria}')">Copiar</button>`;
-    } catch (e) { alert(e.message); }
+    } catch (e) { uiErro(e.message); }
 }
 
 async function revokeUserSessions(id) {
     try { await window.apiFetch(`/api/usuarios/${id}/encerrar-sessoes`, { method: "POST" }); location.reload(); }
-    catch (e) { alert(e.message); }
+    catch (e) { uiErro(e.message); }
 }
 
 async function unlockUser(id) {
     try { await window.apiFetch(`/api/usuarios/${id}/desbloquear`, { method: "POST" }); location.reload(); }
-    catch (e) { alert(e.message); }
+    catch (e) { uiErro(e.message); }
 }
 
 async function toggleUserActive(id, ativo) {
     try { await window.apiFetch(`/api/usuarios/${id}`, { method: "PATCH", body: JSON.stringify({ ativo }) }); location.reload(); }
-    catch (e) { alert(e.message); }
+    catch (e) { uiErro(e.message); }
 }
 </script>
 {% endblock %}

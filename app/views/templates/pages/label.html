@@ -168,7 +168,7 @@ function selectSameSuggestion() {
     const selected = Array.from(document.querySelectorAll(".face-card.selected"));
     const sugIds = new Set(selected.map((c) => c.dataset.suggestionId).filter(Boolean));
     if (sugIds.size === 0) {
-        alert("Selecione primeiro um rosto que possua sugestão.");
+        uiAlerta("Selecione primeiro um rosto que possua sugestão.");
         return;
     }
     document.querySelectorAll(".face-card").forEach((c) => {
@@ -199,7 +199,7 @@ async function createInlinePerson() {
         bootstrap.Modal.getInstance(document.getElementById("newPersonModal")).hide();
         document.getElementById("inline-person-name").value = "";
     } catch (err) {
-        alert(err.message);
+        uiErro(err.message);
     }
 }
 
@@ -208,7 +208,7 @@ async function _runBatch(url, bodyObj) {
         await window.apiFetch(url, { method: "POST", body: JSON.stringify(bodyObj) });
         location.reload();
     } catch (err) {
-        alert(err.message);
+        uiErro(err.message);
     }
 }
 
@@ -216,7 +216,7 @@ function batchLabel() {
     const ids = getSelectedIds();
     const pid = document.getElementById("label-person-select").value;
     if (!ids.length || !pid) {
-        alert("Selecione ao menos um rosto e escolha a pessoa.");
+        uiAlerta("Selecione ao menos um rosto e escolha a pessoa.");
         return;
     }
     _runBatch("/api/rostos/rotular", { rosto_ids: ids, pessoa_id: parseInt(pid, 10) });
@@ -225,7 +225,7 @@ function batchLabel() {
 function batchAcceptSuggestion() {
     const ids = getSelectedIds();
     if (!ids.length) {
-        alert("Selecione ao menos um rosto com sugestão.");
+        uiAlerta("Selecione ao menos um rosto com sugestão.");
         return;
     }
     _runBatch("/api/rostos/aceitar-sugestao", { rosto_ids: ids });
@@ -234,7 +234,7 @@ function batchAcceptSuggestion() {
 function batchIgnore() {
     const ids = getSelectedIds();
     if (!ids.length) {
-        alert("Selecione ao menos um rosto.");
+        uiAlerta("Selecione ao menos um rosto.");
         return;
     }
     _runBatch("/api/rostos/ignorar", { rosto_ids: ids });

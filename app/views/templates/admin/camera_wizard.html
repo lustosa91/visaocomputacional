@@ -322,9 +322,9 @@ async function runConnectionTest() {
 }
 
 async function saveWizardCamera() {
-    if (!testPassed && !confirm("A câmera ainda não foi testada com sucesso. Salvar mesmo assim?")) return;
+    if (!testPassed && !(await uiConfirmar("A câmera ainda não foi testada com sucesso. Salvar mesmo assim?", { botaoOk: "Salvar mesmo assim" }))) return;
     const nome = document.getElementById("cam-nome").value.trim();
-    if (!nome) { alert("Informe o nome da câmera."); return; }
+    if (!nome) { uiAlerta("Informe o nome da câmera."); return; }
     try {
         await window.apiFetch("/api/cameras", {
             method: "POST",
@@ -354,7 +354,7 @@ async function saveWizardCamera() {
         });
         location.href = "/admin/cameras";
     } catch (e) {
-        alert(e.message);
+        uiErro(e.message);
     }
 }
 
