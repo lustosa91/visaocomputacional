@@ -154,7 +154,7 @@
                 <form onsubmit="createUser(event)" class="row g-2">
                     <div class="col-md-3"><input type="email" id="u-email" class="form-control form-control-sm" placeholder="E-mail" required></div>
                     <div class="col-md-3"><input type="text" id="u-nome" class="form-control form-control-sm" placeholder="Nome" required></div>
-                    <div class="col-md-2"><input type="password" id="u-senha" class="form-control form-control-sm" placeholder="Senha (6+)" required></div>
+                    <div class="col-md-2"><input type="password" id="u-senha" class="form-control form-control-sm" placeholder="Senha (8+)" minlength="8" required></div>
                     <div class="col-md-2">
                         <select id="u-papel" class="form-select form-select-sm">
                             <option value="visualizador">Visualizador</option>
@@ -254,14 +254,14 @@ async function createUser(event) {
                 papel: document.getElementById("u-papel").value
             })
         });
-        location.href = "/config?tab=usuarios";
+        location.href = "/admin/config?tab=usuarios";
     } catch (err) { uiErro(err.message); }
 }
 
 async function toggleUserActive(id, ativo) {
     try {
         await window.apiFetch(`/api/usuarios/${id}`, { method: "PATCH", body: JSON.stringify({ ativo }) });
-        location.href = "/config?tab=usuarios";
+        location.href = "/admin/config?tab=usuarios";
     } catch (err) { uiErro(err.message); }
 }
 </script>

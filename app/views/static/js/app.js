@@ -73,24 +73,30 @@
         });
     }
 
-    function showAlertToast(title, body, linkHref) {
+    function showAlertToast(title, body, linkHref, imgSrc) {
         const container = document.getElementById("toast-container");
         if (!container || typeof bootstrap === "undefined") return;
         const el = document.createElement("div");
         el.className = "toast align-items-center text-bg-danger border-0";
         el.setAttribute("role", "alert");
         el.innerHTML = `
-            <div class="d-flex">
+            <div class="d-flex align-items-center">
+                <img class="rounded ms-2 d-none" width="44" height="44" style="object-fit: cover;" alt="Desconhecido" data-toast-img>
                 <div class="toast-body">
                     <strong data-toast-title></strong><br>
                     <span data-toast-body></span>
                     <div class="mt-1 d-none" data-toast-link-wrap><a class="btn btn-sm btn-light" data-toast-link>Ver evento</a></div>
                 </div>
-                <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast"></button>
+                <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast" aria-label="Fechar"></button>
             </div>
         `;
         el.querySelector("[data-toast-title]").textContent = String(title ?? "");
         el.querySelector("[data-toast-body]").textContent = String(body ?? "");
+        if (typeof imgSrc === "string" && imgSrc.startsWith("/")) {
+            const imgEl = el.querySelector("[data-toast-img]");
+            imgEl.setAttribute("src", imgSrc);
+            imgEl.classList.remove("d-none");
+        }
         if (typeof linkHref === "string" && linkHref.startsWith("/")) {
             const linkWrap = el.querySelector("[data-toast-link-wrap]");
             const linkEl = el.querySelector("[data-toast-link]");
@@ -101,6 +107,41 @@
         const toast = new bootstrap.Toast(el, { delay: 8000 });
         toast.show();
         el.addEventListener("hidden.bs.toast", () => el.remove());
+    }
+
+    let badgeRefreshTimer = null;
+    function refreshOnlineCameraBadges() {
+        if (badgeRefreshTimer) clearTimeout(badgeRefreshTimer);
+        badgeRefreshTimer = setTimeout(async () => {
+            try {
+                const cams = await window.apiFetch("/api/cameras");
+                if (!Array.isArray(cams)) return;
+                const total = cams.length;
+                const online = cams.filter((c) => c.status === "online").length;
+                document.querySelectorAll("[data-online-cameras-badge]").forEach((el) => {
+                    el.textContent = `${online}/${total} online`;
+                    el.classList.remove("text-bg-success", "text-bg-warning", "text-bg-secondary", "bg-secondary");
+                    el.classList.add(
+                        total > 0 && online === total
+                            ? "text-bg-success"
+                            : online > 0
+                                ? "text-bg-warning"
+                                : "text-bg-secondary"
+                    );
+                });
+            } catch (_) {}
+        }, 400);
+    }
+
+    function formatIsoTimes() {
+        document.querySelectorAll("time[data-iso]").forEach((el) => {
+            const raw = el.getAttribute("data-iso");
+            if (!raw) return;
+            const dt = new Date(raw);
+            if (!Number.isNaN(dt.getTime())) {
+                el.textContent = dt.toLocaleString("pt-BR");
+            }
+        });
     }
 
     function connectWebSocket() {
@@ -122,12 +163,17 @@
                 }
                 if (msg.type === "camera_status") {
                     document.dispatchEvent(new CustomEvent("cameraStatusUpdate", { detail: msg }));
+                    refreshOnlineCameraBadges();
                 } else if (msg.type === "evento") {
                     if (msg.tipo === "desconhecido" && msg.should_notify) {
+                        const dt = new Date(msg.ocorrido_em || Date.now());
+                        const hora = Number.isNaN(dt.getTime()) ? "" : dt.toLocaleTimeString("pt-BR");
+                        const corpo = `${msg.camera_nome || msg.camera || "Câmera"} · Modo ${msg.modo || "dia"}${hora ? " · " + hora : ""}`;
                         showAlertToast(
                             "Pessoa não reconhecida",
-                            `${msg.camera_nome || msg.camera || "Câmera"} · Modo ${msg.modo || "dia"}`,
-                            `/eventos/${msg.id}`
+                            corpo,
+                            `/eventos/${msg.id}`,
+                            msg.id ? `/api/eventos/${msg.id}/snapshot` : null
                         );
                         playAlertBeep();
                     }
@@ -148,6 +194,7 @@
 
     document.addEventListener("DOMContentLoaded", () => {
         initSoundButtons();
+        formatIsoTimes();
         connectWebSocket();
         document.addEventListener("click", (e) => {
             const btn = e.target.closest("[data-select-local-folder]");

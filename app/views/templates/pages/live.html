@@ -85,7 +85,7 @@
                         <span data-cam-offline class="d-block text-white-50 py-5 small">
                             <i class="bi bi-camera-video-off fs-3 d-block mb-1"></i>
                             Sem imagem no momento
-                            {% if c.ultimo_quadro_em %}<br><small>Último quadro: {{ c.ultimo_quadro_em }}</small>{% endif %}
+                            {% if c.ultimo_quadro_em %}<br><small>Último quadro: <time data-iso="{{ c.ultimo_quadro_em }}">{{ c.ultimo_quadro_em }}</time></small>{% endif %}
                         </span>
                     </button>
                 </div>

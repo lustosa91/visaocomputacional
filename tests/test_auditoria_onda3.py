@@ -224,3 +224,22 @@ def test_b07_nvml_shutdown_people_eval_clustering_and_zones(app_client, monkeypa
     r_del = client.delete(f"/api/pessoas/{pid}", headers={"X-CSRF-Token": csrf})
     assert r_del.status_code == 200
     sched.assert_called()
+
+
+def test_u01_badges_toast_time_and_config_html(app_client):
+    from pathlib import Path
+
+    client, _, _ = app_client
+    client.cookies.clear()
+    client.post("/api/auth/login", json={"email": "admin@casa.local", "senha": "SenhaForte123!"})
+
+    base_html = client.get("/").text
+    assert "data-online-cameras-badge" in base_html
+
+    cfg_html = client.get("/admin/config").text
+    assert 'placeholder="Senha (8+)"' in cfg_html
+    assert '"/admin/config?tab=usuarios"' in cfg_html
+
+    app_js = Path("app/views/static/js/app.js").read_text(encoding="utf-8")
+    assert "refreshOnlineCameraBadges" in app_js
+    assert "data-toast-img" in app_js
