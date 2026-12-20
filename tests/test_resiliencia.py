@@ -153,3 +153,91 @@ def test_captura_reinicia_apos_excecao_inesperada():
     t.join(timeout=5)
     assert chamadas["n"] == 2
     assert falsa._consecutive_failures == 1
+
+
+class _CapQuadroParado(_CapFalsa):
+    """Câmera 'travada': devolve sempre o mesmo quadro, com o mesmo timestamp."""
+
+    def __init__(self, idade_s: float = 0.0) -> None:
+        super().__init__()
+        self._ts = time.monotonic() - idade_s
+
+    def get_latest_for_inference(self):
+        return np.zeros((200, 200, 3), dtype=np.uint8), self._ts, "dia", True
+
+
+def test_mesmo_quadro_nao_e_analisado_duas_vezes(temp_settings):
+    cap = _CapQuadroParado()
+    worker = InferenceWorker(
+        temp_settings,
+        get_engine(temp_settings),
+        get_captures=lambda: {1: cap},  # type: ignore[dict-item]
+        face_engine_factory=lambda _s: FakeFaceEngine(),
+    )
+    worker.start()
+    try:
+        assert _esperar(lambda: cap.analises >= 1)
+        time.sleep(0.5)  # daria vários ciclos a 10 fps se repetisse o quadro
+        assert cap.analises == 1
+    finally:
+        worker.stop()
+        worker.join(timeout=5)
+
+
+def test_quadro_velho_nao_e_analisado(temp_settings):
+    cap = _CapQuadroParado(idade_s=30.0)
+    worker = InferenceWorker(
+        temp_settings,
+        get_engine(temp_settings),
+        get_captures=lambda: {1: cap},  # type: ignore[dict-item]
+        face_engine_factory=lambda _s: FakeFaceEngine(),
+    )
+    worker.start()
+    try:
+        time.sleep(0.6)
+        assert cap.analises == 0
+    finally:
+        worker.stop()
+        worker.join(timeout=5)
+
+
+def test_telegram_tenta_novamente_ate_entregar(temp_settings, monkeypatch):
+    import asyncio
+
+    from app.alerts.telegram import TelegramNotifier
+
+    resultados = [False, False, True]
+    chamadas = []
+
+    async def uma_vez(self, payload):  # noqa: ANN001
+        chamadas.append(1)
+        return resultados[len(chamadas) - 1]
+
+    async def sem_espera(_s):  # noqa: ANN001
+        return None
+
+    monkeypatch.setattr(TelegramNotifier, "_send_unknown_event_once", uma_vez)
+    monkeypatch.setattr("app.alerts.telegram.asyncio.sleep", sem_espera)
+
+    ok = asyncio.run(TelegramNotifier(temp_settings).send_unknown_event({"id": 1}))
+    assert ok is True and len(chamadas) == 3
+
+
+def test_telegram_desiste_apos_tentativas(temp_settings, monkeypatch):
+    import asyncio
+
+    from app.alerts.telegram import TelegramNotifier
+
+    chamadas = []
+
+    async def falha(self, payload):  # noqa: ANN001
+        chamadas.append(1)
+        return False
+
+    async def sem_espera(_s):  # noqa: ANN001
+        return None
+
+    monkeypatch.setattr(TelegramNotifier, "_send_unknown_event_once", falha)
+    monkeypatch.setattr("app.alerts.telegram.asyncio.sleep", sem_espera)
+    assert asyncio.run(TelegramNotifier(temp_settings).send_unknown_event({"id": 1})) is False
+    assert len(chamadas) == 3

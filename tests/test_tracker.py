@@ -67,10 +67,11 @@ def test_five_of_eight_unknown_generates_single_event_and_cooldown():
     assert all_events[0].tipo == "desconhecido"
     assert all_events[0].should_notify is True
 
-    # Novo track dentro do cooldown: grava evento com should_notify=False
+    # Novo track fora da janela de agrupamento (60 s) mas dentro do cooldown (120 s):
+    # grava evento com should_notify=False
     tracker.clear_tracks()
     second_events = []
-    for i in range(10, 16):
+    for i in range(70, 76):
         evs, _ = tracker.process_detections(
             [_make_face(unknown_emb)], frame, gal, "dia", 0.45, now_mono=float(i)
         )
@@ -129,3 +130,56 @@ def test_mode_detector_hysteresis_and_grace():
     # Após 5s sai do período de transição
     mode, switched, in_grace = det.update(gray_frame, 10.0)
     assert (mode, switched, in_grace) == ("noite", False, False)
+
+
+def _rodar(tracker, gal, emb, inicio, n):
+    frame = np.zeros((200, 200, 3), dtype=np.uint8)
+    out = []
+    for i in range(inicio, inicio + n):
+        evs, _ = tracker.process_detections([_make_face(emb)], frame, gal, "dia", 0.45, now_mono=float(i))
+        out.extend(evs)
+    return out
+
+
+def test_desconhecido_que_reaparece_dentro_da_janela_gera_um_unico_evento():
+    gal = _gallery_with_person(1, "Maria", make_unit_vec(1))
+    tracker = FaceTracker(confirm_window=8, confirm_min_votes=5, alert_cooldown_seconds=120)
+    unknown = make_unit_vec(2)
+
+    total = len(_rodar(tracker, gal, unknown, 0, 8))
+    for k in range(1, 4):  # sai e volta 3 vezes em menos de 60 s
+        tracker.clear_tracks()
+        total += len(_rodar(tracker, gal, unknown, 8 * k, 8))
+    assert total == 1
+
+
+def test_sem_galeria_minima_nao_gera_evento_de_desconhecido():
+    gal = FaceGallery()  # vazia: todo rosto seria "desconhecido"
+    tracker = FaceTracker(confirm_window=8, confirm_min_votes=5)
+    assert _rodar(tracker, gal, make_unit_vec(2), 0, 12) == []
+
+
+def test_score_do_desconhecido_ignora_votos_reconhecidos():
+    known = make_unit_vec(1)
+    gal = _gallery_with_person(1, "Maria", known)
+    tracker = FaceTracker(confirm_window=8, confirm_min_votes=5)
+    unknown = make_unit_vec(2)
+    frame = np.zeros((200, 200, 3), dtype=np.uint8)
+    eventos = []
+    # 2 votos que reconhecem a Maria (score ~1.0) e depois 6 de desconhecido
+    for i, emb in enumerate([known, known] + [unknown] * 6):
+        evs, _ = tracker.process_detections([_make_face(emb)], frame, gal, "dia", 0.45, now_mono=float(i))
+        eventos.extend(evs)
+    assert len(eventos) == 1 and eventos[0].tipo == "desconhecido"
+    assert eventos[0].score < 0.45
+
+
+def test_desfazer_evento_restaura_cooldown_para_nao_perder_o_alerta():
+    gal = _gallery_with_person(1, "Maria", make_unit_vec(1))
+    tracker = FaceTracker(confirm_window=8, confirm_min_votes=5, alert_cooldown_seconds=120)
+    ev = _rodar(tracker, gal, make_unit_vec(2), 0, 8)[0]
+    assert ev.should_notify is True
+    tracker.desfazer_evento(ev)  # a gravação falhou
+    tracker.clear_tracks()
+    novo = _rodar(tracker, gal, make_unit_vec(2), 20, 8)
+    assert len(novo) == 1 and novo[0].should_notify is True

@@ -10,6 +10,7 @@ import uuid
 from typing import Any, Callable, Optional
 
 from sqlalchemy.engine import Engine
+from sqlalchemy.exc import OperationalError
 from sqlmodel import Session
 
 from app.cameras.capture import CameraCaptureThread
@@ -24,6 +25,9 @@ from app.vision.gallery import FaceGallery
 from app.vision.tracker import ConfirmedEvent, FaceTracker, FrameAnnotation
 
 logger = logging.getLogger(__name__)
+
+# Quadros mais velhos que isso (s) não são analisados.
+FRAME_MAX_IDADE_S = 2.0
 
 
 class InferenceWorker(threading.Thread):
@@ -49,6 +53,7 @@ class InferenceWorker(threading.Thread):
         self._trackers: dict[int, FaceTracker] = {}
         self._last_mode: dict[int, str] = {}
         self._last_analysis_at: dict[int, float] = {}
+        self._last_frame_ts: dict[int, float] = {}
         self._actual_fps: dict[int, float] = {}
         self._provider_onnx = "desconhecido"
         self._gallery_ready = False
@@ -114,9 +119,16 @@ class InferenceWorker(threading.Thread):
             recognized=(ev.tipo == "reconhecido"),
         )
         annotated_snapshot = draw_annotations(ev.best_frame, [ann], mode=ev.modo)
-        write_image(snapshot_path, annotated_snapshot, quality=90)
-        crop_img = crop_with_margin(ev.best_frame, ev.best_face.bbox, margin=0.20)
-        write_image(crop_path, crop_img, quality=90)
+        # O banco é a fonte de verdade: falha de disco não pode impedir o registro do evento.
+        try:
+            write_image(snapshot_path, annotated_snapshot, quality=90)
+        except Exception as exc:
+            logger.error("Não foi possível gravar o snapshot do evento: %s", exc)
+        try:
+            crop_img = crop_with_margin(ev.best_frame, ev.best_face.bbox, margin=0.20)
+            write_image(crop_path, crop_img, quality=90)
+        except Exception as exc:
+            logger.error("Não foi possível gravar o recorte do rosto: %s", exc)
 
         with Session(self.engine) as session:
             db_evento = Evento(
@@ -176,6 +188,21 @@ class InferenceWorker(threading.Thread):
 
         if self.on_event_created is not None:
             self.on_event_created(payload)
+
+    def _persist_event_com_retry(
+        self, cap: CameraCaptureThread, ev: ConfirmedEvent, model_name: str, tentativas: int = 3
+    ) -> None:
+        """Grava o evento tolerando travas momentâneas do SQLite (database is locked)."""
+        for n in range(1, tentativas + 1):
+            try:
+                self._persist_event(cap, ev, model_name)
+                return
+            except OperationalError as exc:
+                if n >= tentativas:
+                    raise
+                logger.warning("Banco ocupado ao gravar evento (tentativa %d): %s", n, exc)
+                if self._stop_event.wait(0.5 * n):
+                    raise
 
     def run(self) -> None:
         """Executa o laço de análise; se ele falhar de forma inesperada, reinicia com backoff.
@@ -271,6 +298,13 @@ class InferenceWorker(threading.Thread):
                     frame, frame_ts, mode, active_for_analysis = cap.get_latest_for_inference()
                     if frame is None or frame_ts <= 0 or not active_for_analysis:
                         continue
+                    # Não vota duas vezes no mesmo quadro nem analisa imagem congelada/velha
+                    # (câmera caída): isso confirmaria eventos fantasmas.
+                    if frame_ts <= self._last_frame_ts.get(cam_id, 0.0):
+                        continue
+                    if (time.monotonic() - frame_ts) > FRAME_MAX_IDADE_S:
+                        continue
+                    self._last_frame_ts[cam_id] = frame_ts
 
                     self._last_analysis_at[cam_id] = now_mono
                     did_work = True
@@ -319,8 +353,9 @@ class InferenceWorker(threading.Thread):
 
                     for ev in events:
                         try:
-                            self._persist_event(cap, ev, face_engine.model_name)
+                            self._persist_event_com_retry(cap, ev, face_engine.model_name)
                         except Exception as exc:
+                            tracker.desfazer_evento(ev)
                             logger.exception("Erro ao persistir evento da câmera #%d: %s", cam_id, exc)
                 except Exception as exc:
                     self._registrar_falha(cam_id, exc)

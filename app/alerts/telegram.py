@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from pathlib import Path
 
@@ -28,7 +29,17 @@ class TelegramNotifier:
             and self.settings.telegram_chat_id.strip()
         )
 
-    async def send_unknown_event(self, payload: dict) -> bool:
+    async def send_unknown_event(self, payload: dict, tentativas: int = 3) -> bool:
+        """Envia o alerta com novas tentativas (rede doméstica oscila)."""
+        for n in range(1, tentativas + 1):
+            if await self._send_unknown_event_once(payload):
+                return True
+            if n < tentativas:
+                await asyncio.sleep(2.0 * n)
+        logger.error("Alerta do Telegram não entregue após %d tentativas.", tentativas)
+        return False
+
+    async def _send_unknown_event_once(self, payload: dict) -> bool:
         if not self.is_configured():
             return False
 
