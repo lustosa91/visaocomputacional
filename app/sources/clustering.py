@@ -19,7 +19,10 @@ logger = logging.getLogger(__name__)
 def run_clustering_and_suggestions(session: Session, settings: Settings) -> dict[str, int]:
     """Agrupa rostos pendentes/baixa_qualidade com DBSCAN e sugere pessoas via galeria."""
     pending_faces = session.exec(
-        select(Rosto).where(Rosto.status.in_(["pendente", "baixa_qualidade"]))
+        select(Rosto).where(
+            Rosto.status.in_(["pendente", "baixa_qualidade"]),
+            Rosto.embedding_model == settings.face_model,
+        )
     ).all()
 
     if not pending_faces:

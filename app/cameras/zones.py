@@ -20,9 +20,16 @@ class ZoneMask:
                 raw = data.get("zonas", []) if isinstance(data, dict) else []
                 for poly in raw:
                     if isinstance(poly, list) and len(poly) >= 3:
-                        self.polygons.append(
-                            [[float(pt[0]), float(pt[1])] for pt in poly if len(pt) >= 2]
-                        )
+                        pts = [
+                            [
+                                max(0.0, min(1.0, float(pt[0]))),
+                                max(0.0, min(1.0, float(pt[1]))),
+                            ]
+                            for pt in poly
+                            if isinstance(pt, (list, tuple)) and len(pt) >= 2
+                        ]
+                        if len(pts) >= 3:
+                            self.polygons.append(pts)
             except Exception:
                 self.polygons = []
 

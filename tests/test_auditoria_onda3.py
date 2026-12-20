@@ -156,3 +156,71 @@ def test_v02_gray_bgra_frames_cred_status_and_worker_prune(app_client):
     worker._last_mode[77] = "dia"
     worker._prune_stale_cameras({1})
     assert 77 not in worker._actual_fps and 77 not in worker._last_mode
+
+
+def test_b07_nvml_shutdown_people_eval_clustering_and_zones(app_client, monkeypatch):
+    import json
+    import sys
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+
+    from sqlmodel import Session, select
+
+    from app.cameras.zones import ZoneMask
+    from app.models.entities import FonteFotos, Foto, Pessoa, Rosto
+    from app.services.system_service import get_gpu_metrics
+    from app.sources.clustering import run_clustering_and_suggestions
+
+    # 1) NVML shutdown chamado no finally
+    fake_pynvml = SimpleNamespace(
+        nvmlInit=MagicMock(),
+        nvmlDeviceGetHandleByIndex=MagicMock(side_effect=RuntimeError("gpu err")),
+        nvmlShutdown=MagicMock(),
+    )
+    monkeypatch.setitem(sys.modules, "pynvml", fake_pynvml)
+    assert get_gpu_metrics() is None
+    fake_pynvml.nvmlShutdown.assert_called_once()
+
+    # 2) ZoneMask ignora pontos inválidos e descarta polígono com < 3 pontos válidos
+    zm = ZoneMask(json.dumps({"zonas": [[[0.1, 0.1], ["x"], [1.5, -0.2]]]}))
+    assert zm.has_zones is False
+
+    # 3) DELETE pessoa reagenda avaliação e clustering filtra embedding_model
+    client, settings, engine = app_client
+    sched = MagicMock()
+    client.app.state.eval_service = SimpleNamespace(schedule_debounced=sched)
+
+    with Session(engine) as sess:
+        p = Pessoa(nome="Pessoa B07", nome_normalizado="pessoa b07", tipo="morador", ativo=True)
+        sess.add(p)
+        fonte = sess.exec(select(FonteFotos).where(FonteFotos.tipo == "upload")).first()
+        foto = Foto(fonte_id=fonte.id, id_externo="b07", nome_arquivo="b07.jpg", status="ok")
+        sess.add(foto)
+        sess.flush()
+        sess.add(
+            Rosto(
+                uuid="r-b07-outro-modelo",
+                origem="fonte",
+                foto_id=foto.id,
+                modo="dia",
+                bbox="[0,0,10,10]",
+                recorte_path="",
+                embedding=b"\x00" * 2048,
+                embedding_cinza=b"\x00" * 2048,
+                embedding_model="outro_modelo",
+                det_score=0.9,
+                quality_score=0.8,
+                status="pendente",
+            )
+        )
+        sess.commit()
+        pid = p.id
+
+        res_cluster = run_clustering_and_suggestions(sess, settings)
+        assert res_cluster["total"] == 0
+
+    client.cookies.clear()
+    csrf = client.post("/api/auth/login", json={"email": "admin@casa.local", "senha": "SenhaForte123!"}).json()["csrf_token"]
+    r_del = client.delete(f"/api/pessoas/{pid}", headers={"X-CSRF-Token": csrf})
+    assert r_del.status_code == 200
+    sched.assert_called()

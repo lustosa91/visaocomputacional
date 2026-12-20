@@ -51,6 +51,7 @@ def api_create_person(
 def api_update_person(
     pessoa_id: int,
     payload: PersonUpdate,
+    request: Request,
     _: None = Depends(verify_csrf),
     admin: Usuario = Depends(require_admin),
     session: Session = Depends(get_session),
@@ -64,6 +65,10 @@ def api_update_person(
         ativo=payload.ativo,
         observacao=payload.observacao,
     )
+    if payload.ativo is not None:
+        eval_svc = getattr(request.app.state, "eval_service", None)
+        if eval_svc is not None:
+            eval_svc.schedule_debounced()
     return {"id": p.id, "nome": p.nome, "tipo": p.tipo, "ativo": p.ativo, "observacao": p.observacao}
 
 
@@ -76,7 +81,11 @@ def api_delete_person(
     session: Session = Depends(get_session),
 ) -> dict:
     """Exclui a pessoa, seus rostos e as fotos do cadastro guiado (sem volta)."""
-    return delete_person(session, request.app.state.settings, pessoa_id, admin.id)
+    res = delete_person(session, request.app.state.settings, pessoa_id, admin.id)
+    eval_svc = getattr(request.app.state, "eval_service", None)
+    if eval_svc is not None:
+        eval_svc.schedule_debounced()
+    return res
 
 
 @router.get("/{pessoa_id}/impacto-exclusao")

@@ -70,10 +70,14 @@ def get_cached_data_dir_sizes(settings: Settings) -> dict[str, float]:
 
 
 def get_gpu_metrics() -> Optional[dict[str, Any]]:
+    pynvml = None
+    initialized = False
     try:
-        import pynvml
+        import pynvml as _pynvml
 
+        pynvml = _pynvml
         pynvml.nvmlInit()
+        initialized = True
         handle = pynvml.nvmlDeviceGetHandleByIndex(0)
         name = pynvml.nvmlDeviceGetName(handle)
         if isinstance(name, bytes):
@@ -88,6 +92,12 @@ def get_gpu_metrics() -> Optional[dict[str, Any]]:
         }
     except Exception:
         return None
+    finally:
+        if initialized and pynvml is not None:
+            try:
+                pynvml.nvmlShutdown()
+            except Exception:
+                pass
 
 
 def list_backups(settings: Settings) -> list[dict[str, Any]]:

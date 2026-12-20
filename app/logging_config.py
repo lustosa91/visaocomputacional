@@ -131,6 +131,10 @@ def setup_logging(logs_dir: Path, level: str = "INFO") -> None:
     # Evitar duplicação ao recarregar em testes
     for handler in list(root_logger.handlers):
         root_logger.removeHandler(handler)
+        try:
+            handler.close()
+        except Exception:
+            pass
 
     formatter = SecretMaskingFormatter(
         fmt="%(asctime)s | %(levelname)-8s | %(name)s | %(message)s",
