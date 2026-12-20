@@ -297,6 +297,23 @@ def page_admin_person_detail(
     return templates.TemplateResponse(request, "pages/person_detail.html", ctx)
 
 
+@router.get("/admin/cadastrar-pessoa", response_class=HTMLResponse)
+def page_admin_enroll_new_person(
+    request: Request,
+    auth: Optional[tuple[Sessao, Usuario]] = Depends(get_current_auth),
+    session: Session = Depends(get_session),
+):
+    """Menu "Cadastrar pessoa": digita o nome e já abre a câmera para o cadastro guiado."""
+    guard = _guard_admin(request, auth)
+    if isinstance(guard, RedirectResponse):
+        return guard
+    sess, user = guard
+    ctx = build_page_base_ctx(request, sess, user, session, "enroll")
+    ativos = [p for p in list_people_with_counts(session) if p.get("ativo", True)]
+    ctx.update({"person": None, "people": ativos})
+    return templates.TemplateResponse(request, "pages/enrollment.html", ctx)
+
+
 @router.get("/admin/pessoas/{pessoa_id}/cadastro-guiado", response_class=HTMLResponse)
 def page_admin_guided_enrollment(
     pessoa_id: int,

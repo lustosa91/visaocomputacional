@@ -273,3 +273,14 @@ def test_pagina_cadastro_guiado(app_client):
     _login(client, "vis@casa.local")
     r = client.get(f"/admin/pessoas/{pid}/cadastro-guiado", follow_redirects=False)
     assert r.status_code in (302, 303, 307, 403)
+
+
+def test_menu_cadastrar_pessoa_abre_pagina_com_nome(app_client):
+    client, _, engine = app_client
+    _criar_pessoa(engine, "João")
+    _login(client)
+    html = client.get("/admin/cadastrar-pessoa").text
+    assert 'id="cg-form-nome"' in html and "Continuar e abrir câmera" in html
+    assert "João" in html  # opção de capturar mais ângulos de quem já existe
+    assert "let PESSOA_ID = null" in html
+    assert 'href="/admin/cadastrar-pessoa"' in client.get("/").text
